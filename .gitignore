@@ -1,0 +1,48 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+!.vscode/extensions.json
+
+# Environment and secrets — never commit real values; see .env.example
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Go
+/gateway/bin/
+/demo-backend/bin/
+*.test
+*.out
+coverage.*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / dashboard
+node_modules/
+dist/
+.vite/
+
+# Benchmarks: raw results ARE committed under docs/benchmarks/results/;
+# scratch runs are not.
+/load-tests/out/
+/tmp/
+
+# Local tool state
+.claude/settings.local.json
+
+# Benchmark raw per-request samples (large; regenerate with make benchmark)
+docs/benchmarks/results/**/k6.csv.gz

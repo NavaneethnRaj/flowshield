@@ -1,0 +1,15 @@
+# Prometheus configuration: development environment.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: demo-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["demo-backend:8000"]
+        labels: { service: demo-backend }
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]

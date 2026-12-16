@@ -1,0 +1,14 @@
+{
+ "scenario": "ramp",
+ "description": "Gradually increasing traffic from 0.25× to 2× nominal capacity on /api/slow.",
+ "schedule": "ramp 80→640 req/s over 120s, hold 15s",
+ "cfg": {
+  "baseUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ }
+}

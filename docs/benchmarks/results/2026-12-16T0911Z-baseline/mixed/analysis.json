@@ -1,0 +1,339 @@
+{
+ "scenario": "mixed",
+ "description": "Mixed workload (40% light, 20% slow, 10% cpu, 10% db, 8% external, 5% contention, 5% booking writes, 2% booking reads).",
+ "schedule": "96 req/s for 20s, ramp to 640 req/s over 120s, hold 20s",
+ "config": {
+  "baseUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "duration_s": 160.18066675100002,
+ "offered_iterations": 58854.0,
+ "offered_rps": 367.4226184330237,
+ "generated_rps": 367.4226184330237,
+ "dropped_iterations": 0.0,
+ "success_rps": 367.4226184330237,
+ "goodput_rps": 367.4226184330237,
+ "goodput_ratio": 1.0,
+ "totals": {
+  "requests": 58854,
+  "success": 58854,
+  "goodput": 58854,
+  "success_slo_violation": 0,
+  "failed": 0,
+  "timeouts": 0,
+  "status_5xx": 0,
+  "status_4xx_unexpected": 0,
+  "network_errors": 0,
+  "latency_all_ms": {
+   "count": 58854,
+   "p50": 30.45357,
+   "p95": 117.31945,
+   "p99": 180.766483,
+   "max": 302.807572
+  },
+  "latency_success_ms": {
+   "count": 58854,
+   "p50": 30.45357,
+   "p95": 117.31945,
+   "p99": 180.766483,
+   "max": 302.807572
+  },
+  "latency_failed_ms": {
+   "count": 0,
+   "p50": null,
+   "p95": null,
+   "p99": null,
+   "max": null
+  }
+ },
+ "endpoints": {
+  "/api/bookings": {
+   "requests": 2986,
+   "success": 2986,
+   "goodput": 2986,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 2986,
+    "p50": 16.544056,
+    "p95": 95.857445,
+    "p99": 162.848677,
+    "max": 214.265433
+   },
+   "latency_success_ms": {
+    "count": 2986,
+    "p50": 16.544056,
+    "p95": 95.857445,
+    "p99": 162.848677,
+    "max": 214.265433
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  },
+  "/api/bookings/events/{id}": {
+   "requests": 1182,
+   "success": 1182,
+   "goodput": 1182,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 1182,
+    "p50": 1.063373,
+    "p95": 80.593833,
+    "p99": 127.240707,
+    "max": 198.244015
+   },
+   "latency_success_ms": {
+    "count": 1182,
+    "p50": 1.063373,
+    "p95": 80.593833,
+    "p99": 127.240707,
+    "max": 198.244015
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  },
+  "/api/contention": {
+   "requests": 3002,
+   "success": 3002,
+   "goodput": 3002,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 3002,
+    "p50": 11.687734,
+    "p95": 90.193696,
+    "p99": 137.824589,
+    "max": 215.080811
+   },
+   "latency_success_ms": {
+    "count": 3002,
+    "p50": 11.687734,
+    "p95": 90.193696,
+    "p99": 137.824589,
+    "max": 215.080811
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  },
+  "/api/cpu": {
+   "requests": 5829,
+   "success": 5829,
+   "goodput": 5829,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 5829,
+    "p50": 7.017162,
+    "p95": 93.965064,
+    "p99": 161.898006,
+    "max": 216.254205
+   },
+   "latency_success_ms": {
+    "count": 5829,
+    "p50": 7.017162,
+    "p95": 93.965064,
+    "p99": 161.898006,
+    "max": 216.254205
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  },
+  "/api/db": {
+   "requests": 5836,
+   "success": 5836,
+   "goodput": 5836,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 5836,
+    "p50": 31.333218,
+    "p95": 109.433765,
+    "p99": 179.725878,
+    "max": 236.413581
+   },
+   "latency_success_ms": {
+    "count": 5836,
+    "p50": 31.333218,
+    "p95": 109.433765,
+    "p99": 179.725878,
+    "max": 236.413581
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  },
+  "/api/external": {
+   "requests": 4671,
+   "success": 4671,
+   "goodput": 4671,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 4671,
+    "p50": 101.352696,
+    "p95": 177.923753,
+    "p99": 229.448253,
+    "max": 302.807572
+   },
+   "latency_success_ms": {
+    "count": 4671,
+    "p50": 101.352696,
+    "p95": 177.923753,
+    "p99": 229.448253,
+    "max": 302.807572
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  },
+  "/api/light": {
+   "requests": 23560,
+   "success": 23560,
+   "goodput": 23560,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 23560,
+    "p50": 3.175833,
+    "p95": 84.757435,
+    "p99": 146.326876,
+    "max": 204.137036
+   },
+   "latency_success_ms": {
+    "count": 23560,
+    "p50": 3.175833,
+    "p95": 84.757435,
+    "p99": 146.326876,
+    "max": 204.137036
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  },
+  "/api/slow": {
+   "requests": 11788,
+   "success": 11788,
+   "goodput": 11788,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 11788,
+    "p50": 51.324628,
+    "p95": 131.189251,
+    "p99": 199.528874,
+    "max": 253.934493
+   },
+   "latency_success_ms": {
+    "count": 11788,
+    "p50": 51.324628,
+    "p95": 131.189251,
+    "p99": 199.528874,
+    "max": 253.934493
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  }
+ },
+ "resources": {
+  "demo-backend": {
+   "samples": 79,
+   "cpu_avg_pct": 62.55367088607595,
+   "cpu_max_pct": 187.25,
+   "mem_max_mib": 135.4
+  },
+  "grafana": {
+   "samples": 79,
+   "cpu_avg_pct": 0.9951898734177216,
+   "cpu_max_pct": 9.85,
+   "mem_max_mib": 92.99
+  },
+  "prometheus": {
+   "samples": 79,
+   "cpu_avg_pct": 0.8175949367088609,
+   "cpu_max_pct": 5.52,
+   "mem_max_mib": 49.38
+  },
+  "k6-bench": {
+   "samples": 78,
+   "cpu_avg_pct": 27.48679487179487,
+   "cpu_max_pct": 116.22,
+   "mem_max_mib": 704.5
+  }
+ },
+ "timeline_bucket_s": 5
+}

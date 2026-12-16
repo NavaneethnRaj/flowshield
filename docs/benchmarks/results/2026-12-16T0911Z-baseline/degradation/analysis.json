@@ -1,0 +1,115 @@
+{
+ "scenario": "degradation",
+ "description": "Backend slowdown (latency \u00d72.5, effective capacity \u2248 0.4\u00d7) under steady 0.7\u00d7 load, then recovery.",
+ "schedule": "constant 224 req/s for 150s; slowdown \u00d72.5 from t=30s for 60s",
+ "config": {
+  "baseUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "duration_s": 150.058646457,
+ "offered_iterations": 33602.0,
+ "offered_rps": 223.92578364105668,
+ "generated_rps": 223.91911957988052,
+ "dropped_iterations": 0.0,
+ "success_rps": 115.88135979210567,
+ "goodput_rps": 105.00561195262574,
+ "goodput_ratio": 0.46893042080828523,
+ "totals": {
+  "requests": 33601,
+  "success": 17389,
+  "goodput": 15757,
+  "success_slo_violation": 1632,
+  "failed": 16212,
+  "timeouts": 12398,
+  "status_5xx": 3814,
+  "status_4xx_unexpected": 0,
+  "network_errors": 0,
+  "latency_all_ms": {
+   "count": 33601,
+   "p50": 51.714214,
+   "p95": 2000.760363,
+   "p99": 2000.968787,
+   "max": 2020.528761
+  },
+  "latency_success_ms": {
+   "count": 17389,
+   "p50": 51.151015,
+   "p95": 1203.334407,
+   "p99": 1837.878996,
+   "max": 1998.924221
+  },
+  "latency_failed_ms": {
+   "count": 16212,
+   "p50": 2000.087178,
+   "p95": 2000.875514,
+   "p99": 2001.050973,
+   "max": 2020.528761
+  }
+ },
+ "endpoints": {
+  "/api/slow": {
+   "requests": 33601,
+   "success": 17389,
+   "goodput": 15757,
+   "success_slo_violation": 1632,
+   "failed": 16212,
+   "timeouts": 12398,
+   "status_5xx": 3814,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 33601,
+    "p50": 51.714214,
+    "p95": 2000.760363,
+    "p99": 2000.968787,
+    "max": 2020.528761
+   },
+   "latency_success_ms": {
+    "count": 17389,
+    "p50": 51.151015,
+    "p95": 1203.334407,
+    "p99": 1837.878996,
+    "max": 1998.924221
+   },
+   "latency_failed_ms": {
+    "count": 16212,
+    "p50": 2000.087178,
+    "p95": 2000.875514,
+    "p99": 2001.050973,
+    "max": 2020.528761
+   }
+  }
+ },
+ "resources": {
+  "demo-backend": {
+   "samples": 74,
+   "cpu_avg_pct": 30.624324324324323,
+   "cpu_max_pct": 90.86,
+   "mem_max_mib": 132.8
+  },
+  "grafana": {
+   "samples": 74,
+   "cpu_avg_pct": 1.0078378378378379,
+   "cpu_max_pct": 6.25,
+   "mem_max_mib": 93.03
+  },
+  "prometheus": {
+   "samples": 74,
+   "cpu_avg_pct": 0.9416216216216217,
+   "cpu_max_pct": 11.39,
+   "mem_max_mib": 45.23
+  },
+  "k6-bench": {
+   "samples": 73,
+   "cpu_avg_pct": 17.322602739726026,
+   "cpu_max_pct": 54.41,
+   "mem_max_mib": 267.7
+  }
+ },
+ "timeline_bucket_s": 5
+}

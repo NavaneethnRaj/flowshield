@@ -1,0 +1,5 @@
+# Runtime dependencies (compile with: make -C .. demo-backend-lock)
+fastapi
+uvicorn[standard]
+prometheus-client
+asyncpg

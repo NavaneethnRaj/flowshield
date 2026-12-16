@@ -1,0 +1,17 @@
+[project]
+name = "flowshield-demo-backend"
+version = "0.1.0"
+description = "Simulated upstream application for FlowShield development and benchmarking"
+requires-python = ">=3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 135
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC"]
+ignore = ["E741"]

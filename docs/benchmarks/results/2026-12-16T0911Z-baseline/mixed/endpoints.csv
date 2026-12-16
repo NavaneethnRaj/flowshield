@@ -1,0 +1,9 @@
+endpoint,requests,success,goodput,timeouts,5xx,4xx_unexpected,success_p50_ms,success_p95_ms,success_p99_ms
+/api/bookings,2986,2986,2986,0,0,0,16.5,95.9,162.8
+/api/bookings/events/{id},1182,1182,1182,0,0,0,1.1,80.6,127.2
+/api/contention,3002,3002,3002,0,0,0,11.7,90.2,137.8
+/api/cpu,5829,5829,5829,0,0,0,7.0,94.0,161.9
+/api/db,5836,5836,5836,0,0,0,31.3,109.4,179.7
+/api/external,4671,4671,4671,0,0,0,101.4,177.9,229.4
+/api/light,23560,23560,23560,0,0,0,3.2,84.8,146.3
+/api/slow,11788,11788,11788,0,0,0,51.3,131.2,199.5

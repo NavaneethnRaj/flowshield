@@ -1,0 +1,115 @@
+{
+ "scenario": "normal",
+ "description": "Normal traffic at 0.5\u00d7 nominal capacity on /api/slow.",
+ "schedule": "constant 160 req/s for 60s",
+ "config": {
+  "baseUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "duration_s": 60.054753383000005,
+ "offered_iterations": 9601.0,
+ "offered_rps": 159.87077556991187,
+ "generated_rps": 159.87077556991187,
+ "dropped_iterations": 0.0,
+ "success_rps": 159.87077556991187,
+ "goodput_rps": 159.87077556991187,
+ "goodput_ratio": 1.0,
+ "totals": {
+  "requests": 9601,
+  "success": 9601,
+  "goodput": 9601,
+  "success_slo_violation": 0,
+  "failed": 0,
+  "timeouts": 0,
+  "status_5xx": 0,
+  "status_4xx_unexpected": 0,
+  "network_errors": 0,
+  "latency_all_ms": {
+   "count": 9601,
+   "p50": 50.839668,
+   "p95": 52.070357,
+   "p99": 52.707619,
+   "max": 64.640138
+  },
+  "latency_success_ms": {
+   "count": 9601,
+   "p50": 50.839668,
+   "p95": 52.070357,
+   "p99": 52.707619,
+   "max": 64.640138
+  },
+  "latency_failed_ms": {
+   "count": 0,
+   "p50": null,
+   "p95": null,
+   "p99": null,
+   "max": null
+  }
+ },
+ "endpoints": {
+  "/api/slow": {
+   "requests": 9601,
+   "success": 9601,
+   "goodput": 9601,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 9601,
+    "p50": 50.839668,
+    "p95": 52.070357,
+    "p99": 52.707619,
+    "max": 64.640138
+   },
+   "latency_success_ms": {
+    "count": 9601,
+    "p50": 50.839668,
+    "p95": 52.070357,
+    "p99": 52.707619,
+    "max": 64.640138
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  }
+ },
+ "resources": {
+  "demo-backend": {
+   "samples": 29,
+   "cpu_avg_pct": 20.47344827586207,
+   "cpu_max_pct": 53.63,
+   "mem_max_mib": 61.97
+  },
+  "grafana": {
+   "samples": 29,
+   "cpu_avg_pct": 0.9134482758620689,
+   "cpu_max_pct": 4.21,
+   "mem_max_mib": 97.07
+  },
+  "prometheus": {
+   "samples": 29,
+   "cpu_avg_pct": 0.8741379310344828,
+   "cpu_max_pct": 4.97,
+   "mem_max_mib": 40.29
+  },
+  "k6-bench": {
+   "samples": 29,
+   "cpu_avg_pct": 9.782068965517242,
+   "cpu_max_pct": 23.2,
+   "mem_max_mib": 154.9
+  }
+ },
+ "timeline_bucket_s": 5
+}

@@ -1,0 +1,14 @@
+{
+ "scenario": "mixed",
+ "description": "Mixed workload (40% light, 20% slow, 10% cpu, 10% db, 8% external, 5% contention, 5% booking writes, 2% booking reads).",
+ "schedule": "96 req/s for 20s, ramp to 640 req/s over 120s, hold 20s",
+ "cfg": {
+  "baseUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ }
+}

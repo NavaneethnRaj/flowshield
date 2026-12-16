@@ -1,0 +1,197 @@
+# FlowShield development environment: Phase 1 (simulation and observability).
+#
+#   make dev                       # creates .env with random secrets if missing, then starts
+#   docker compose up --build -d   # equivalent once .env exists
+#
+# Profiles:  loadtest → k6   ·   db → PostgreSQL for database workload simulation
+# Published ports bind to 127.0.0.1 only. The demo backend is NOT published: it is
+# reachable only on internal networks (as an upstream behind FlowShield will be).
+
+name: flowshield
+
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  demo-backend:
+    build:
+      context: ./demo-backend
+      target: runtime
+    image: flowshield-demo-backend:dev
+    <<: [*hardening, *logging]
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    # Default nofile (1024) is below the number of concurrent client connections
+    # used in overload scenarios; hitting it would make the *file-descriptor*
+    # limit the bottleneck instead of the configured capacity model.
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    restart: unless-stopped
+    stop_grace_period: 15s
+    environment:
+      DEMO_ENV: ${DEMO_ENV:-development}
+      DEMO_ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:?set DEMO_ADMIN_TOKEN in .env (run make dev or scripts/init-env.sh)}
+      DEMO_WORKERS: ${DEMO_WORKERS:-16}
+      DEMO_MAX_QUEUE: ${DEMO_MAX_QUEUE:-2000}
+      DEMO_QUEUE_TIMEOUT_MS: ${DEMO_QUEUE_TIMEOUT_MS:-30000}
+      DEMO_LIGHT_MS: ${DEMO_LIGHT_MS:-2}
+      DEMO_SLOW_MS: ${DEMO_SLOW_MS:-50}
+      DEMO_CPU_WORKERS: ${DEMO_CPU_WORKERS:-2}
+      DEMO_CPU_ITERATIONS: ${DEMO_CPU_ITERATIONS:-20000}
+      DEMO_DB_MODE: ${DEMO_DB_MODE:-simulated}
+      DEMO_DATABASE_URL: postgresql://${POSTGRES_USER:-flowshield}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-demo}
+      DEMO_DB_POOL_SIZE: ${DEMO_DB_POOL_SIZE:-8}
+      DEMO_DB_QUERY_MS: ${DEMO_DB_QUERY_MS:-30}
+      DEMO_DB_ROWS: ${DEMO_DB_ROWS:-200000}
+      DEMO_SHARED_RESOURCE_SLOTS: ${DEMO_SHARED_RESOURCE_SLOTS:-1}
+      DEMO_CONTENTION_MS: ${DEMO_CONTENTION_MS:-10}
+      DEMO_DOWNSTREAM_CAPACITY: ${DEMO_DOWNSTREAM_CAPACITY:-8}
+      DEMO_DOWNSTREAM_MS: ${DEMO_DOWNSTREAM_MS:-100}
+      DEMO_DOWNSTREAM_TIMEOUT_MS: ${DEMO_DOWNSTREAM_TIMEOUT_MS:-1000}
+      DEMO_BOOKING_EVENTS: ${DEMO_BOOKING_EVENTS:-100}
+      DEMO_BOOKING_SEATS_PER_EVENT: ${DEMO_BOOKING_SEATS_PER_EVENT:-100000}
+      DEMO_MAX_BALLAST_MB: ${DEMO_MAX_BALLAST_MB:-256}
+    healthcheck:
+      test: ["CMD", "python", "-m", "demo_backend.cli", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "${BACKEND_CPU_LIMIT:-2}"
+          memory: ${BACKEND_MEMORY_LIMIT:-512m}
+    networks: [app-internal, observability, data]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    <<: [*hardening, *logging]
+    read_only: true
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-7d}
+      - --web.listen-address=:9090
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports: ["127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits: { cpus: "${PROMETHEUS_CPU_LIMIT:-1}", memory: "${PROMETHEUS_MEMORY_LIMIT:-512m}" }
+    networks: [observability, dev-access]
+
+  grafana:
+    image: grafana/grafana:12.4.17
+    <<: [*hardening, *logging]
+    read_only: true
+    tmpfs: ["/tmp:size=32m"]
+    restart: unless-stopped
+    depends_on:
+      prometheus: { condition: service_healthy }
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/demo-backend.json
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["127.0.0.1:${GRAFANA_HOST_PORT:-3001}:3000"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits: { cpus: "${GRAFANA_CPU_LIMIT:-1}", memory: "${GRAFANA_MEMORY_LIMIT:-512m}" }
+    networks: [observability, dev-access]
+
+  postgres:
+    profiles: [db]
+    image: postgres:17.12-alpine3.25
+    <<: *logging
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-flowshield}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-demo}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits: { cpus: "${POSTGRES_CPU_LIMIT:-2}", memory: "${POSTGRES_MEMORY_LIMIT:-1g}" }
+    networks: [data]
+
+  k6:
+    profiles: [loadtest]
+    image: grafana/k6:1.8.3
+    <<: [*hardening, *logging]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    restart: "no"
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    # Runs as the invoking host user (still non-root) so that result files in
+    # the bind mount are owned by that user. scripts/benchmark.sh exports these.
+    user: "${HOST_UID:-12345}:${HOST_GID:-12345}"
+    depends_on:
+      demo-backend: { condition: service_healthy }
+    environment:
+      BASE_URL: http://demo-backend:8000
+      ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:?set DEMO_ADMIN_TOKEN in .env}
+      CAPACITY_RPS: ${BENCH_CAPACITY_RPS:-320}
+      SLO_MS: ${BENCH_SLO_MS:-500}
+      REQUEST_TIMEOUT: ${BENCH_REQUEST_TIMEOUT:-2s}
+      DURATION_SCALE: ${BENCH_DURATION_SCALE:-1}
+      MAX_VUS: ${BENCH_MAX_VUS:-3000}
+      RESULTS_DIR: /results
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ./load-tests:/load-tests:ro
+      - ${K6_RESULTS_DIR:-./load-tests/out}:/results
+    deploy:
+      resources:
+        limits: { cpus: "${K6_CPU_LIMIT:-4}", memory: "${K6_MEMORY_LIMIT:-4g}" }
+    networks: [app-internal]
+    entrypoint: ["k6"]
+    command: ["run", "/load-tests/scenarios/normal.js"]
+
+networks:
+  app-internal: { internal: true }   # upstream traffic (k6 → backend; later gateway → backend)
+  observability: { internal: true }  # Prometheus scraping, Grafana → Prometheus
+  data: { internal: true }           # backend → PostgreSQL
+  dev-access: {}                     # only to publish 127.0.0.1 ports for Prometheus/Grafana
+
+volumes:
+  promdata:
+  grafanadata:
+  pgdata:

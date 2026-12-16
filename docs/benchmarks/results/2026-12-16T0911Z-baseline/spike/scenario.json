@@ -1,0 +1,14 @@
+{
+ "scenario": "spike",
+ "description": "Sudden spike from 0.5× to 3× nominal capacity, then back to 0.5×.",
+ "schedule": "160 req/s 30s → 960 req/s (2 s ramp) for 30s → 160 req/s for 60s",
+ "cfg": {
+  "baseUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ }
+}

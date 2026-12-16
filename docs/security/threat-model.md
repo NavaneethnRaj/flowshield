@@ -1,0 +1,69 @@
+# FlowShield Threat Model
+
+Status: **Baseline (Phase 0)** · Method: asset/boundary analysis with STRIDE categories · Last reviewed: 2026-12-16
+
+The threat model is reviewed at the end of every phase that adds an attack
+surface. Each phase report states which threats it mitigated and how this was
+tested.
+
+## 1. Assets
+
+| Asset | Why it matters |
+|---|---|
+| A1 Upstream availability | The thing FlowShield exists to protect |
+| A2 Gateway availability | A failed gateway takes the application down with it |
+| A3 Gateway configuration | Controls where traffic goes and how much is admitted |
+| A4 Control-plane credentials & admin accounts | Grant control over A3 |
+| A5 In-transit request data | May contain credentials, personal data, payment data |
+| A6 Internal network reachability | The gateway sits on networks clients cannot reach |
+| A7 Telemetry & logs | Can leak A5 data if done carelessly |
+
+## 2. Trust boundaries
+
+See the diagram in [`../architecture/02-system-overview.md` §5](../architecture/02-system-overview.md#5-security-boundaries-trust-zones).
+
+| ID | Boundary | Assumption |
+|---|---|---|
+| TB1 | Client → proxy listener | Every byte is attacker-controlled |
+| TB2 | Gateway → upstream | Only configured destinations; upstream is trusted to be the customer's app but may be slow or broken |
+| TB3 | Gateway ↔ control plane | Mutually untrusted networks; authenticated pull, TLS in production |
+| TB4 | Prometheus → admin listener | Internal network only; not exposed to clients |
+| TB5 | Operator → dashboard/control plane | Authenticated, role-checked, audited |
+
+## 3. Threats
+
+Legend — Likelihood / Impact: L = low, M = medium, H = high. Phase = where the
+mitigation is implemented and tested.
+
+| ID | Threat | STRIDE | Boundary | L / I | Mitigations | Phase | Residual risk |
+|---|---|---|---|---|---|---|---|
+| T-01 | **Volumetric denial of service** (request floods) against the gateway | D | TB1 | H / H | Fast, cheap rejections; per-key and global rate limits; concurrency limits; connection limits; rejection log rate-limiting. A network-layer DDoS still needs upstream protection (CDN/scrubbing). | 2, 4 | Gateway cannot absorb floods larger than its own network/CPU; documented. |
+| T-02 | **Gateway resource exhaustion** (slowloris, huge headers, large bodies, many idle connections, log flooding) | D | TB1 | H / H | `ReadHeaderTimeout`, `ReadTimeout`, `IdleTimeout`, `MaxHeaderBytes`, body limit via `MaxBytesReader`, `max_connections` listener limit, bounded goroutines per connection, `GOMEMLIMIT`, container memory/CPU limits, sampled logging. | 2 | Tuning needed per deployment. |
+| T-03 | **SSRF** — attacker causes the gateway to connect to internal destinations | S, I, E | TB1→TB2 | M / H | Destination taken only from configuration. Absolute-form request URIs and `Host` header never select the upstream. No redirect following. Upstream URL validated at config time (scheme allowlist `http`/`https`, no userinfo); optional denylist of link-local/metadata ranges (e.g. `169.254.169.254`). | 2 | A malicious *admin* could configure an internal upstream → covered by T-11 controls. |
+| T-04 | **Unauthorised proxying / open proxy** (CONNECT tunnelling, proxy-style requests to arbitrary hosts) | E | TB1 | M / H | `CONNECT` rejected (405). Absolute-form URIs to foreign hosts rejected (400). Optional `allowed_hosts` check on `Host`. Regression tests assert no egress to non-configured hosts. | 2 | — |
+| T-05 | **Configuration compromise** (tampered file, malicious control-plane response, MITM) | T | TB3 | L / H | Authenticated pull with per-gateway token; TLS required outside development; content hash verified; gateway-side validation with hard bounds (e.g. `max_limit` ceiling, timeout ceilings); config file mounted read-only; last-known-good kept. | 5 | Compromise of the control plane itself → T-11. |
+| T-06 | **Sensitive data leakage** via logs, metrics, status endpoint, error pages | I | all | M / H | Bodies never logged; redaction of `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, configured headers/query params; metric labels from config/enumerations only; generic error bodies; `/status` shows no secrets; secrets never in audit records. Tests assert redaction. | 2, 5 | Custom headers containing secrets must be added to the redaction list by operators. |
+| T-07 | **HTTP request smuggling / desync** (CL.TE, TE.CL, duplicate CL, obs-fold) | T, E | TB1→TB2 | M / H | Rely on Go `net/http` strict parsing (rejects conflicting `Content-Length`/`Transfer-Encoding`, invalid chunking); requests are re-serialised by the Go transport, not passed through raw; hop-by-hop headers stripped; upstream connections HTTP/1.1 with keep-alive bounded; test suite of known smuggling payloads. Document: front load balancers must also be strict. | 2 | Discrepancies between a third-party front LB and Go remain possible; documented in the integration guide. |
+| T-08 | **Spoofed forwarded headers** (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`) to evade rate limits or forge client identity | S | TB1 | H / M | Incoming forwarding headers ignored unless the TCP peer is in `trusted_proxies` (CIDR list, empty by default); client IP for rate limiting taken from the rightmost untrusted hop; gateway rebuilds forwarding headers. | 2, 4 | Misconfigured `trusted_proxies` re-opens the risk; warn at startup when set to broad ranges. |
+| T-09 | **Queue exhaustion** — attacker fills queues so legitimate requests time out | D | TB1 | M / H | Bounded queue length and max wait; rate limiting *before* queueing; per-class queues so one endpoint cannot starve others; priority/weights (Phase 4); cancelled waiters removed immediately. | 4 | Distributed attackers within rate limits can still compete for capacity; that is inherent to the problem. |
+| T-10 | **Retry amplification** — gateway or client retries multiply load during incidents | D | TB2 | M / H | Gateway retries off by default; only safe methods, only before request bytes are sent, bounded retry budget (≤ 10 %), deadline-aware; `Retry-After` with jitter on rejections; circuit breaker prevents hammering a failed upstream. Non-idempotent requests are never replayed. | 4 | Client-side retry behaviour is outside FlowShield's control. |
+| T-11 | **Control-plane compromise** (stolen admin credentials, injection, privilege escalation) | S, T, E | TB5 | L / H | Not exposed publicly by default; strong password hashing; RBAC; audit log; parameterised queries via SQLAlchemy; input validation via Pydantic; CSRF protection for cookie sessions; rate-limited login; gateway tokens scoped to config pull only; gateway-side hard bounds limit what a malicious config can do (cannot disable `max_connections` etc. beyond ceilings); dependency scanning. | 5, 7 | A full admin compromise can redirect traffic to any destination the gateway can reach; operators may pin allowed upstream hosts in the gateway's local file (overrides control plane). |
+| T-12 | **Admin/metrics endpoint exposure** | I, D | TB4 | M / M | Admin listener on a separate port, never published by default; bound to internal network; `/status` read-only; optional auth token. | 2 | — |
+| T-13 | **Supply-chain / container risk** | T, E | build | L / H | Pinned dependencies and image digests/tags; minimal (distroless/slim) runtime images; non-root users; read-only root filesystem where possible; `govulncheck`, `pip-audit`, `npm audit`, image scanning (e.g. Trivy) in Phase 7. | 1–7 | — |
+| T-14 | **Header/response injection** via reflected values in rejection responses | T | TB1 | L / M | Rejection bodies are static templates; no request data reflected; reason codes from closed enumeration. | 2 | — |
+| T-16 | **Development fault-injection API reachable in a real deployment** (demo backend `/admin`) | T, D | internal | L / M | Router mounted only when `DEMO_ENV=development` (production default); constant-time token check (`DEMO_ADMIN_TOKEN`, random per `.env`); backend has no published port; tests assert 404 in production mode and 401 without token. The demo backend is never a production component. | 1 | Anyone on the internal dev network with the token can degrade the demo backend; this is by design. |
+| T-15 | **Distributed coordination tampering** (Redis) | T, D | internal | L / M | Redis internal-only, authenticated; data plane treats Redis as advisory with conservative local fallback (ADR-0011). | 8 | — |
+
+## 4. Security requirements derived for Phase 2 (gateway)
+
+1. Upstream from configuration only; validate the URL at startup.
+2. Reject `CONNECT`; reject absolute-form URIs whose host is not allowed.
+3. All server and transport timeouts set to safe non-zero defaults.
+4. Header, body and connection limits enabled by default.
+5. `trusted_proxies` empty by default; forwarding headers rebuilt.
+6. Admin listener separate, unpublished; no secrets on any endpoint.
+7. Redacting structured logger; no body logging.
+8. Static rejection bodies; closed-enum reason header.
+9. Container: non-root, minimal image, read-only filesystem compatible.
+10. Tests: SSRF/open-proxy regression, smuggling payload suite, redaction tests,
+    limit enforcement tests.
