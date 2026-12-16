@@ -1,0 +1,2 @@
+endpoint,requests,success,goodput,timeouts,5xx,4xx_unexpected,success_p50_ms,success_p95_ms,success_p99_ms
+/api/light,30001,29989,29989,0,12,0,3.1,5.0,8.6

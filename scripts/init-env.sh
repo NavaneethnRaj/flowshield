@@ -1,18 +1,40 @@
 #!/usr/bin/env bash
 # Creates .env from .env.example and fills empty secrets with random values.
-# Never overwrites an existing .env.
+# If .env already exists, only secrets missing from it are appended (generated);
+# existing values are never changed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ -f .env ]]; then
-  echo ".env exists; leaving it unchanged"
-  exit 0
-fi
+SECRETS=(DEMO_ADMIN_TOKEN GRAFANA_ADMIN_PASSWORD POSTGRES_PASSWORD)
 rand() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 umask 077
+
+# File secrets (mounted read-only into containers). The directory is private to
+# the host user (0700); the file is 0644 so that the non-root container users
+# of the gateway (65532) and Prometheus (65534) can read it through the mount.
+mkdir -p secrets && chmod 700 secrets
+if [[ ! -s secrets/gateway_admin_token ]]; then
+  rand > secrets/gateway_admin_token
+  chmod 644 secrets/gateway_admin_token
+  echo "created secrets/gateway_admin_token"
+fi
+if [[ -f .env ]]; then
+  added=0
+  for k in "${SECRETS[@]}"; do
+    if ! grep -qE "^${k}=.+" .env; then
+      sed -i "/^${k}=\$/d" .env
+      echo "${k}=$(rand)" >> .env
+      added=$((added + 1))
+    fi
+  done
+  echo ".env exists; added $added missing secret(s), nothing else changed"
+  exit 0
+fi
 while IFS= read -r line; do
-  case "$line" in
-    DEMO_ADMIN_TOKEN=|GRAFANA_ADMIN_PASSWORD=|POSTGRES_PASSWORD=) echo "${line}$(rand)" ;;
-    *) echo "$line" ;;
-  esac
+  key=${line%%=*}
+  if [[ "$line" == "$key=" ]] && printf '%s\n' "${SECRETS[@]}" | grep -qx "$key"; then
+    echo "${line}$(rand)"
+  else
+    echo "$line"
+  fi
 done < .env.example > .env
 echo "created .env with generated secrets (mode 600)"

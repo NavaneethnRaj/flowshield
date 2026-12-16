@@ -43,7 +43,7 @@ mitigation is implemented and tested.
 | T-04 | **Unauthorised proxying / open proxy** (CONNECT tunnelling, proxy-style requests to arbitrary hosts) | E | TB1 | M / H | `CONNECT` rejected (405). Absolute-form URIs to foreign hosts rejected (400). Optional `allowed_hosts` check on `Host`. Regression tests assert no egress to non-configured hosts. | 2 | — |
 | T-05 | **Configuration compromise** (tampered file, malicious control-plane response, MITM) | T | TB3 | L / H | Authenticated pull with per-gateway token; TLS required outside development; content hash verified; gateway-side validation with hard bounds (e.g. `max_limit` ceiling, timeout ceilings); config file mounted read-only; last-known-good kept. | 5 | Compromise of the control plane itself → T-11. |
 | T-06 | **Sensitive data leakage** via logs, metrics, status endpoint, error pages | I | all | M / H | Bodies never logged; redaction of `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, configured headers/query params; metric labels from config/enumerations only; generic error bodies; `/status` shows no secrets; secrets never in audit records. Tests assert redaction. | 2, 5 | Custom headers containing secrets must be added to the redaction list by operators. |
-| T-07 | **HTTP request smuggling / desync** (CL.TE, TE.CL, duplicate CL, obs-fold) | T, E | TB1→TB2 | M / H | Rely on Go `net/http` strict parsing (rejects conflicting `Content-Length`/`Transfer-Encoding`, invalid chunking); requests are re-serialised by the Go transport, not passed through raw; hop-by-hop headers stripped; upstream connections HTTP/1.1 with keep-alive bounded; test suite of known smuggling payloads. Document: front load balancers must also be strict. | 2 | Discrepancies between a third-party front LB and Go remain possible; documented in the integration guide. |
+| T-07 | **HTTP request smuggling / desync** (CL.TE, TE.CL, duplicate CL, obs-fold) | T, E | TB1→TB2 | M / H | Go `net/http` parsing (rejects duplicate conflicting CL, unknown TE, invalid syntax; resolves CL+TE and obs-fold per RFC 9112); requests are re-serialised by the Go transport, not passed through raw; hop-by-hop headers stripped; tests assert gateway↔upstream framing agreement (ADR-0013). Front load balancers must reject CL+TE. | 2 | Discrepancies between a third-party front LB and Go remain possible; documented in the integration guide. |
 | T-08 | **Spoofed forwarded headers** (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`) to evade rate limits or forge client identity | S | TB1 | H / M | Incoming forwarding headers ignored unless the TCP peer is in `trusted_proxies` (CIDR list, empty by default); client IP for rate limiting taken from the rightmost untrusted hop; gateway rebuilds forwarding headers. | 2, 4 | Misconfigured `trusted_proxies` re-opens the risk; warn at startup when set to broad ranges. |
 | T-09 | **Queue exhaustion** — attacker fills queues so legitimate requests time out | D | TB1 | M / H | Bounded queue length and max wait; rate limiting *before* queueing; per-class queues so one endpoint cannot starve others; priority/weights (Phase 4); cancelled waiters removed immediately. | 4 | Distributed attackers within rate limits can still compete for capacity; that is inherent to the problem. |
 | T-10 | **Retry amplification** — gateway or client retries multiply load during incidents | D | TB2 | M / H | Gateway retries off by default; only safe methods, only before request bytes are sent, bounded retry budget (≤ 10 %), deadline-aware; `Retry-After` with jitter on rejections; circuit breaker prevents hammering a failed upstream. Non-idempotent requests are never replayed. | 4 | Client-side retry behaviour is outside FlowShield's control. |
@@ -54,7 +54,24 @@ mitigation is implemented and tested.
 | T-16 | **Development fault-injection API reachable in a real deployment** (demo backend `/admin`) | T, D | internal | L / M | Router mounted only when `DEMO_ENV=development` (production default); constant-time token check (`DEMO_ADMIN_TOKEN`, random per `.env`); backend has no published port; tests assert 404 in production mode and 401 without token. The demo backend is never a production component. | 1 | Anyone on the internal dev network with the token can degrade the demo backend; this is by design. |
 | T-15 | **Distributed coordination tampering** (Redis) | T, D | internal | L / M | Redis internal-only, authenticated; data plane treats Redis as advisory with conservative local fallback (ADR-0011). | 8 | — |
 
-## 4. Security requirements derived for Phase 2 (gateway)
+## 4. Phase 2 implementation status (gateway)
+
+| Threat | Implemented mitigation | Verified by |
+|---|---|---|
+| T-02 resource exhaustion | Header/body/connection limits, timeouts, `GOMEMLIMIT`, container limits, rate-limited rejection logs | `TestBodySizeLimits`, `TestMaxConnections`, `TestUpstreamTimeouts` |
+| T-03 SSRF / T-04 open proxy | Destination from config only; absolute-form, `CONNECT`, `TRACE`, `OPTIONS *` refused; upstream URL validation incl. link-local block and allowlist; proxy env vars ignored | `TestUnauthorizedProxyingIsRefused`, `TestValidationErrors`, standalone test (metadata IP refused) |
+| T-06 data leakage | Redacted query params/headers, no bodies, static rejection bodies, `/status` without secrets | `TestLogsRedactSensitiveData`, `TestAdminEndpointsSeparateAndProtected` |
+| T-07 smuggling | Go parser + RFC 9112 handling + re-serialisation (ADR-0013); front-proxy requirement documented | `TestRequestSmugglingDefences` |
+| T-08 spoofed forwarded headers | Untrusted `X-Forwarded-*`, `Forwarded`, `X-Real-Ip` replaced; trusted chain extended; rightmost-untrusted client IP | `TestForwardedHeadersUntrustedPeer`, `TestForwardedHeadersTrustedPeerAndPreserveHost` |
+| T-10 retry amplification | No gateway retries; bodies never replayed | `TestNonIdempotentRequestIsNeverReplayed` |
+| T-12 admin exposure | Separate unpublished listener; bearer token (file secret) for `/metrics` and `/status`; proxy port never serves them | `TestAdminEndpointsSeparateAndProtected`, smoke and standalone tests |
+| T-14 response injection | Closed-enum reasons; only the validated request ID is reflected | `TestRequestIDGeneratedAndPropagated` |
+| TLS to upstream | Verification always on in production; CA file; SNI override; TLS ≥ 1.2 | `TestHTTPSUpstreamVerification` |
+
+Still open after Phase 2: per-client (keyed) rate limiting for T-01/T-09 (Phase 4),
+dependency and image scanning (Phase 7).
+
+## 5. Security requirements derived for Phase 2 (gateway)
 
 1. Upstream from configuration only; validate the URL at startup.
 2. Reject `CONNECT`; reject absolute-form URIs whose host is not allowed.

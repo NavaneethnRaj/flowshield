@@ -1,0 +1,125 @@
+{
+ "scenario": "spike",
+ "description": "Sudden spike from 0.5\u00d7 to 3\u00d7 nominal capacity, then back to 0.5\u00d7.",
+ "schedule": "160 req/s 30s \u2192 960 req/s (2 s ramp) for 30s \u2192 160 req/s for 60s",
+ "config": {
+  "baseUrl": "http://gateway:8080",
+  "adminUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "duration_s": 124.061537083,
+ "offered_iterations": 45431.0,
+ "offered_rps": 366.19730069607004,
+ "generated_rps": 366.19730069607004,
+ "dropped_iterations": 0.0,
+ "success_rps": 187.2699673586713,
+ "goodput_rps": 187.2699673586713,
+ "goodput_ratio": 0.511390900486452,
+ "totals": {
+  "requests": 45431,
+  "success": 23233,
+  "goodput": 23233,
+  "success_slo_violation": 0,
+  "failed": 22198,
+  "timeouts": 0,
+  "status_5xx": 22198,
+  "status_4xx_unexpected": 0,
+  "network_errors": 0,
+  "latency_all_ms": {
+   "count": 45431,
+   "p50": 50.518991,
+   "p95": 66.535427,
+   "p99": 153.893605,
+   "max": 444.915363
+  },
+  "latency_success_ms": {
+   "count": 23233,
+   "p50": 52.099245,
+   "p95": 87.525448,
+   "p99": 197.567313,
+   "max": 444.915363
+  },
+  "latency_failed_ms": {
+   "count": 22198,
+   "p50": 0.289671,
+   "p95": 18.344003,
+   "p99": 46.329937,
+   "max": 117.35167
+  }
+ },
+ "target": "http://gateway:8080",
+ "gateway_rejected": 22198,
+ "gateway_upstream_error": 0,
+ "endpoints": {
+  "/api/slow": {
+   "requests": 45431,
+   "success": 23233,
+   "goodput": 23233,
+   "success_slo_violation": 0,
+   "failed": 22198,
+   "timeouts": 0,
+   "status_5xx": 22198,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 45431,
+    "p50": 50.518991,
+    "p95": 66.535427,
+    "p99": 153.893605,
+    "max": 444.915363
+   },
+   "latency_success_ms": {
+    "count": 23233,
+    "p50": 52.099245,
+    "p95": 87.525448,
+    "p99": 197.567313,
+    "max": 444.915363
+   },
+   "latency_failed_ms": {
+    "count": 22198,
+    "p50": 0.289671,
+    "p95": 18.344003,
+    "p99": 46.329937,
+    "max": 117.35167
+   }
+  }
+ },
+ "resources": {
+  "gateway": {
+   "samples": 58,
+   "cpu_avg_pct": 25.448620689655172,
+   "cpu_max_pct": 87.82,
+   "mem_max_mib": 90.07
+  },
+  "prometheus": {
+   "samples": 58,
+   "cpu_avg_pct": 1.4553448275862069,
+   "cpu_max_pct": 17.69,
+   "mem_max_mib": 44.93
+  },
+  "demo-backend": {
+   "samples": 58,
+   "cpu_avg_pct": 49.214999999999996,
+   "cpu_max_pct": 160.35,
+   "mem_max_mib": 138.8
+  },
+  "grafana": {
+   "samples": 58,
+   "cpu_avg_pct": 1.788103448275862,
+   "cpu_max_pct": 27.17,
+   "mem_max_mib": 97.44
+  },
+  "k6-bench": {
+   "samples": 57,
+   "cpu_avg_pct": 44.94701754385965,
+   "cpu_max_pct": 370.69,
+   "mem_max_mib": 960.4
+  }
+ },
+ "timeline_bucket_s": 5
+}

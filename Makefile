@@ -27,7 +27,9 @@ export HOST_UID HOST_GID
 
 .PHONY: dev
 dev: .env ## Build and start the development environment (waits until healthy)
+	@scripts/init-env.sh >/dev/null
 	$(COMPOSE) up --build -d --wait
+	@echo "Gateway:    http://127.0.0.1:$$(grep -E '^GATEWAY_HOST_PORT=' .env | cut -d= -f2 || echo 8080)  → demo-backend"
 	@echo "Grafana:    http://127.0.0.1:$$(grep -E '^GRAFANA_HOST_PORT=' .env | cut -d= -f2 || echo 3001)  (user: admin, password: GRAFANA_ADMIN_PASSWORD in .env)"
 	@echo "Prometheus: http://127.0.0.1:$$(grep -E '^PROMETHEUS_HOST_PORT=' .env | cut -d= -f2 || echo 9090)"
 
@@ -58,7 +60,18 @@ ps: ## Show service status
 # ---- tests -------------------------------------------------------------------
 
 .PHONY: test
-test: test-unit test-config docs-check ## Unit tests + lint (containers), compose validation, docs check
+test: test-gateway test-unit test-config docs-check ## Gateway (race) + backend tests, lint, compose validation, docs check
+
+.PHONY: test-gateway
+test-gateway: ## Gateway: gofmt, go vet, go test -race (in the Go build image)
+	docker build -q --target test -t flowshield-gateway:test gateway >/dev/null
+	docker run --rm flowshield-gateway:test
+
+.PHONY: bench-gateway
+bench-gateway: ## Gateway in-process microbenchmarks (direct vs through gateway, classifier), 4 CPUs
+	docker build -q --target test -t flowshield-gateway:test gateway >/dev/null
+	docker run --rm --cpus 4 -e GOMAXPROCS=4 -e CGO_ENABLED=0 flowshield-gateway:test \
+	  go test -run '^$$' -bench . -benchmem -count 5 -benchtime 3s ./internal/gateway/
 
 .PHONY: test-unit
 test-unit: ## Demo backend unit/API tests and ruff lint in the test image
@@ -70,8 +83,12 @@ test-config: .env ## Validate compose configuration (all profiles)
 	$(COMPOSE) --profile db --profile loadtest config -q && echo "compose config: OK"
 
 .PHONY: test-integration
-test-integration: ## Start the stack and run integration checks (health, faults, metrics, k6 scripts, postgres)
+test-integration: ## Start the stack and run integration checks (gateway, backend, faults, metrics, k6, postgres)
 	scripts/smoke-test.sh
+
+.PHONY: test-standalone
+test-standalone: ## Verify the documented standalone `docker run` gateway deployment
+	scripts/standalone-test.sh
 
 # ---- benchmarks --------------------------------------------------------------
 
@@ -82,6 +99,10 @@ benchmark: .env ## Run all baseline k6 scenarios (~17 min) → docs/benchmarks/r
 .PHONY: benchmark-quick
 benchmark-quick: .env ## All scenarios at 20 % duration (~4 min), label "quick"
 	BENCH_DURATION_SCALE_OVERRIDE=0.2 LABEL=quick scripts/benchmark.sh
+
+.PHONY: compare
+compare: .env ## Phase 2 comparison: direct vs proxy vs fixed concurrency vs rate limit (~25 min)
+	scripts/compare.sh
 
 .PHONY: benchmark-repeat
 benchmark-repeat: .env ## Repeat one scenario: make benchmark-repeat SCENARIO=overload RUNS=3

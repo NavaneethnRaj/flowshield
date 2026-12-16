@@ -32,3 +32,4 @@ Config: capacity_rps=320 slo_ms=500 timeout=2s duration_scale=1
 
 Run duration: 160.2 s · peak VUs: 1600
 
+[benchmark.sh] removed 0 per-request 'Request Failed' warning lines

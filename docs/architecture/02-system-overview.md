@@ -105,7 +105,7 @@ Containers (each created only in its owning phase). Phase 1 implementation detai
 
 | Container | Image basis (planned) | Phase | Compose profile | Published ports (dev) |
 |---|---|---|---|---|
-| `gateway` | Go multi-stage → distroless/static, non-root | 2 (stub in 1 if required) | default | `8080` (proxy) |
+| `gateway` | Go `golang:1.27.5-trixie` multi-stage → `distroless/static-debian13:nonroot` (13 MB) | 2 ✅ | default | `127.0.0.1:8080` (proxy; bind configurable); admin `8081` never published |
 | `demo-backend` | Python/FastAPI multi-stage → `python:3.14.11-slim-trixie`, non-root (ADR-0012) | 1 ✅ | default | none |
 | `control-plane` | Python slim multi-stage, non-root | 5 | default | none (via dashboard) |
 | `postgres` | `postgres:17.12-alpine3.25` | 1 ✅ (`db` profile, demo workloads); control-plane use in 5 | `db` (Phase 1) | none |
@@ -161,9 +161,9 @@ The gateway is attached to `edge`, `app-internal`, `mgmt` (client side only) and
 `observability`. Only `edge` allows host port publishing; the others are
 declared `internal: true`.
 
-Phase 1 implemented `app-internal`, `observability`, `data` (backend ↔ PostgreSQL)
+Phase 2 added `edge` (gateway proxy port). Phase 1 implemented `app-internal`, `observability`, `data` (backend ↔ PostgreSQL)
 and `dev-access` (a non-internal network used only to publish the Prometheus and Grafana
-ports on `127.0.0.1`). `edge` and `mgmt` will arrive with the gateway and the control plane.
+ports on `127.0.0.1`). `mgmt` will arrive with the control plane.
 
 ### 4.2 Standalone deployment
 

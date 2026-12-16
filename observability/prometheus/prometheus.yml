@@ -10,6 +10,15 @@ scrape_configs:
       - targets: ["demo-backend:8000"]
         labels: { service: demo-backend }
 
+  - job_name: gateway
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/gateway_admin_token
+    static_configs:
+      - targets: ["gateway:8081"]
+        labels: { service: gateway }
+
   - job_name: prometheus
     static_configs:
       - targets: ["127.0.0.1:9090"]

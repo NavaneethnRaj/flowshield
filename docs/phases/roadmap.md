@@ -37,7 +37,7 @@ prompt says otherwise.
 |---|---|---|---|---|---|
 | 0 | Requirements, architecture, ADRs, interfaces, threat model, performance methodology, repo foundation | — | All (documented) | 0001–0011 | Docs complete; `make docs-check` and `make diagrams-check` pass |
 | 1 ✅ | `compose.yaml`, networks, `.env.example`, FastAPI demo backend (capacity, fault injection), k6 scenarios, Prometheus + Grafana | 0 | FR-SB-01/02, NFR-08/10 | 0005, 0012 | `docker compose up --build -d` healthy; k6 runs against demo backend; backend capacity verified |
-| 2 | Go gateway: proxy, limits, timeouts, header hygiene, classifier, fixed concurrency, rejections, admin listener, metrics, logs, graceful shutdown | 1 | FR-DP-01…08, 17, 20; FR-OB-01/02; threat model §4 | 0001, 0006, 0007, 0010 | Unit, integration and race tests; SSRF/smuggling/redaction tests; PO-1 measured |
+| 2 ✅ | Go gateway: proxy, limits, timeouts, header hygiene, classifier, fixed concurrency, rejections, admin listener, metrics, logs, graceful shutdown | 1 | FR-DP-01…08, 17, 20; FR-OB-01/02; threat model §4 | 0001, 0006, 0007, 0010 | Unit, integration and race tests; SSRF/smuggling/redaction tests; PO-1 measured |
 | 3 | AIMD, gradient, capacity estimator, decision events, per-class scopes | 2 | FR-DP-10/11/12 | 0008, 0010 | Simulated-time convergence tests; PO-2/PO-6 measured |
 | 4 | Bounded queues, priorities, shared budgets, keyed rate limits, circuit breaker, safe retries | 3 | FR-DP-09, 13–16 | 0009, 0010 | Queue race tests; PO-5/PO-7/PO-8 measured |
 | 5 | FastAPI control plane, PostgreSQL, Alembic, auth/RBAC, audit, versioned config, gateway pull + hot reload | 2 | FR-CP-*, FR-DP-18/19 | 0002, 0004 | pytest suite; cross-validator fixtures; reload-under-load test |

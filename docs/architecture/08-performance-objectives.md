@@ -26,10 +26,10 @@ records its environment. Phase 1 settings and metric definitions are in
 
 | ID | Objective | Proposed target | Measurement | Status |
 |---|---|---|---|---|
-| PO-1 | **Gateway processing overhead** | Added latency at p50 ≤ 1 ms, p99 ≤ 5 ms, at 2,000 RPS below upstream capacity | Same scenario run direct-to-backend vs through gateway (fixed limit, not binding); difference of percentiles | Proposed |
+| PO-1 | **Gateway processing overhead** | Added latency at p50 ≤ 1 ms, p99 ≤ 5 ms, at 2,000 RPS below upstream capacity | Same scenario run direct-to-backend vs through gateway (fixed limit, not binding); difference of percentiles | Partly verified at 500 RPS (+0.17 / +1.54 ms), [Phase 2 report](../phases/phase-2-completion.md#62-gateway-overhead) |
 | PO-2 | **Goodput under overload** | At 3× offered load over measured capacity: goodput ≥ 85 % of the peak goodput measured at capacity; and ≥ 2× unprotected goodput | Step-load scenario; goodput = successful responses within SLO / s | Proposed |
 | PO-3 | **Memory consumption** | Idle RSS ≤ 64 MiB; ≤ 256 MiB at 10,000 open client connections under overload; < 5 % RSS growth over a 1 h soak after warm-up | `container_memory_working_set` / `process_resident_memory_bytes` | Proposed |
-| PO-4 | **CPU utilisation** | ≤ 1 vCPU per 5,000 RPS proxied (1 KiB responses, keep-alive) | `process_cpu_seconds_total` rate ÷ RPS | Proposed |
+| PO-4 | **CPU utilisation** | ≤ 1 vCPU per 5,000 RPS proxied (1 KiB responses, keep-alive) | `process_cpu_seconds_total` rate ÷ RPS | **Not met** (≈ 1 core per 1,850 RPS, `docker stats`), Phase 2 report |
 | PO-5 | **Queue waiting time** | 100 % of queued requests leave the queue (admitted or rejected) within `max_wait + 10 ms`; p99 admitted wait ≤ `max_wait` | `flowshield_queue_wait_seconds` + client timings | Proposed |
 | PO-6 | **Controller convergence** | After a step change in backend capacity (½× or 2×), the adaptive limit settles within ±20 % of the post-change best limit within 30 s; steady-state oscillation amplitude ≤ 25 % | `flowshield_concurrency_limit` time series vs the demo backend's known capacity | Proposed |
 | PO-7 | **Recovery time** | After an upstream outage ends, goodput returns to ≥ 90 % of the pre-incident level within 30 s (circuit cool-down included) | Fault-injection scenario timeline | Proposed |

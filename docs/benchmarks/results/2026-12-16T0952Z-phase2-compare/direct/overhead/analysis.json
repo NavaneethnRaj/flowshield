@@ -1,0 +1,125 @@
+{
+ "scenario": "overhead",
+ "description": "Overhead: constant 500 req/s on /api/light (2 ms service time), well below capacity.",
+ "schedule": "constant 500 req/s for 60s",
+ "config": {
+  "baseUrl": "http://demo-backend:8000",
+  "adminUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "duration_s": 60.009641644000006,
+ "offered_iterations": 30001.0,
+ "offered_rps": 499.93632986474626,
+ "generated_rps": 499.93632986474626,
+ "dropped_iterations": 0.0,
+ "success_rps": 499.93632986474626,
+ "goodput_rps": 499.93632986474626,
+ "goodput_ratio": 1.0,
+ "totals": {
+  "requests": 30001,
+  "success": 30001,
+  "goodput": 30001,
+  "success_slo_violation": 0,
+  "failed": 0,
+  "timeouts": 0,
+  "status_5xx": 0,
+  "status_4xx_unexpected": 0,
+  "network_errors": 0,
+  "latency_all_ms": {
+   "count": 30001,
+   "p50": 2.83276,
+   "p95": 4.194952,
+   "p99": 6.441942,
+   "max": 20.008137
+  },
+  "latency_success_ms": {
+   "count": 30001,
+   "p50": 2.83276,
+   "p95": 4.194952,
+   "p99": 6.441942,
+   "max": 20.008137
+  },
+  "latency_failed_ms": {
+   "count": 0,
+   "p50": null,
+   "p95": null,
+   "p99": null,
+   "max": null
+  }
+ },
+ "target": "http://demo-backend:8000",
+ "gateway_rejected": 0,
+ "gateway_upstream_error": 0,
+ "endpoints": {
+  "/api/light": {
+   "requests": 30001,
+   "success": 30001,
+   "goodput": 30001,
+   "success_slo_violation": 0,
+   "failed": 0,
+   "timeouts": 0,
+   "status_5xx": 0,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 30001,
+    "p50": 2.83276,
+    "p95": 4.194952,
+    "p99": 6.441942,
+    "max": 20.008137
+   },
+   "latency_success_ms": {
+    "count": 30001,
+    "p50": 2.83276,
+    "p95": 4.194952,
+    "p99": 6.441942,
+    "max": 20.008137
+   },
+   "latency_failed_ms": {
+    "count": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "max": null
+   }
+  }
+ },
+ "resources": {
+  "gateway": {
+   "samples": 30,
+   "cpu_avg_pct": 1.2683333333333335,
+   "cpu_max_pct": 9.64,
+   "mem_max_mib": 7.168
+  },
+  "prometheus": {
+   "samples": 30,
+   "cpu_avg_pct": 1.0970000000000002,
+   "cpu_max_pct": 7.15,
+   "mem_max_mib": 47.95
+  },
+  "demo-backend": {
+   "samples": 30,
+   "cpu_avg_pct": 46.647333333333336,
+   "cpu_max_pct": 99.05,
+   "mem_max_mib": 134.6
+  },
+  "grafana": {
+   "samples": 30,
+   "cpu_avg_pct": 0.9056666666666666,
+   "cpu_max_pct": 6.89,
+   "mem_max_mib": 90.74
+  },
+  "k6-bench": {
+   "samples": 29,
+   "cpu_avg_pct": 30.814827586206896,
+   "cpu_max_pct": 88.28,
+   "mem_max_mib": 452.2
+  }
+ },
+ "timeline_bucket_s": 5
+}

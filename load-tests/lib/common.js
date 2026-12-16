@@ -9,7 +9,8 @@ import { Counter, Trend } from 'k6/metrics';
 const env = (k, d) => (__ENV[k] !== undefined && __ENV[k] !== '' ? __ENV[k] : d);
 
 export const cfg = {
-  baseUrl: env('BASE_URL', 'http://demo-backend:8000'),
+  baseUrl: env('BASE_URL', 'http://demo-backend:8000'),   // system under test (backend or gateway)
+  adminUrl: env('ADMIN_URL', 'http://demo-backend:8000'), // demo backend fault-injection API
   adminToken: env('ADMIN_TOKEN', ''),
   capacity: Number(env('CAPACITY_RPS', 320)), // nominal capacity of /api/slow
   sloMs: Number(env('SLO_MS', 500)),
@@ -47,6 +48,9 @@ const m = {
   netErrors: new Counter('fs_network_errors'),
   s5xx: new Counter('fs_status_5xx'),
   s4xx: new Counter('fs_status_4xx_unexpected'),
+  // Responses produced by FlowShield itself, identified by its response headers.
+  gwRejected: new Counter('fs_gateway_rejected'),       // X-FlowShield-Reject-Reason (429/503/413/...)
+  gwUpstreamErr: new Counter('fs_gateway_upstream_error'), // X-FlowShield-Error (502/504)
   latSuccess: new Trend('fs_latency_success', true),
   latFailed: new Trend('fs_latency_failed', true),
 };
@@ -65,6 +69,8 @@ function record(res, expected) {
   }
   m.failed.add(1);
   m.latFailed.add(d);
+  if (res.headers['X-Flowshield-Reject-Reason']) m.gwRejected.add(1, { reason: res.headers['X-Flowshield-Reject-Reason'] });
+  else if (res.headers['X-Flowshield-Error']) m.gwUpstreamErr.add(1);
   if (res.error_code === TIMEOUT_CODE) m.timeouts.add(1);
   else if (res.status === 0) m.netErrors.add(1);
   else if (res.status >= 500) m.s5xx.add(1);
@@ -97,7 +103,7 @@ export function post(path, body, name, expected, headers = {}) {
 
 // ---- development-only fault control ------------------------------------------
 function admin(method, path, body) {
-  const res = http.request(method, cfg.baseUrl + path, body ? JSON.stringify(body) : null, {
+  const res = http.request(method, cfg.adminUrl + path, body ? JSON.stringify(body) : null, {
     headers: { 'Content-Type': 'application/json', 'X-Admin-Token': cfg.adminToken },
     tags: { name: 'admin' }, timeout: '10s',
   });
@@ -155,6 +161,7 @@ export function makeSummary(name, description, schedule) {
       description,
       '',
       `Schedule: ${schedule}`,
+      `Target: ${cfg.baseUrl}`,
       `Config: capacity_rps=${cfg.capacity} slo_ms=${cfg.sloMs} timeout=${cfg.timeout} duration_scale=${cfg.scale}`,
       '',
       '| Metric | Count | Rate (/s, whole run) |',
@@ -170,6 +177,8 @@ export function makeSummary(name, description, schedule) {
       `| ↳ 5xx | ${val(data, 'fs_status_5xx', 'count')} | ${r(val(data, 'fs_status_5xx', 'count'))} |`,
       `| ↳ unexpected 4xx | ${val(data, 'fs_status_4xx_unexpected', 'count')} | ${r(val(data, 'fs_status_4xx_unexpected', 'count'))} |`,
       `| ↳ other network errors | ${val(data, 'fs_network_errors', 'count')} | ${r(val(data, 'fs_network_errors', 'count'))} |`,
+      `| Of the failures: rejected by FlowShield | ${val(data, 'fs_gateway_rejected', 'count')} | ${r(val(data, 'fs_gateway_rejected', 'count'))} |`,
+      `| Of the failures: FlowShield upstream errors (502/504) | ${val(data, 'fs_gateway_upstream_error', 'count')} | ${r(val(data, 'fs_gateway_upstream_error', 'count'))} |`,
       '',
       '| Latency (ms, client-side) | p50 | p95 | p99 | max |',
       '|---|---:|---:|---:|---:|',
@@ -180,7 +189,9 @@ export function makeSummary(name, description, schedule) {
       `Run duration: ${durS.toFixed(1)} s · peak VUs: ${val(data, 'vus_max', 'value')}`,
       '',
     ];
-    const meta = { scenario: name, description, schedule, cfg: Object.assign({}, cfg, { adminToken: undefined }) };
+    const meta = { scenario: name, description, schedule, cfg: Object.assign({}, cfg, { adminToken: undefined }),
+      gateway_rejected: val(data, 'fs_gateway_rejected', 'count'),
+      gateway_upstream_error: val(data, 'fs_gateway_upstream_error', 'count') };
     return {
       stdout: lines.join('\n') + '\n',
       [`${cfg.resultsDir}/summary.json`]: JSON.stringify(data, null, 1),

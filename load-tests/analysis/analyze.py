@@ -183,6 +183,9 @@ def main(run_dir: Path) -> None:
         "success_rps": tot["success"] / duration_s, "goodput_rps": tot["goodput"] / duration_s,
         "goodput_ratio": tot["goodput"] / offered if offered else None,
         "totals": tot,
+        "target": meta["cfg"].get("baseUrl"),
+        "gateway_rejected": meta.get("gateway_rejected", 0),
+        "gateway_upstream_error": meta.get("gateway_upstream_error", 0),
         "endpoints": {k: v.as_dict() for k, v in sorted(per_ep.items())},
         "resources": resource_stats(run_dir / "stats.jsonl"),
         "timeline_bucket_s": BUCKET_S,
@@ -214,6 +217,7 @@ def render(r: dict, timeline: list[dict]) -> str:
     out = [
         f"## {r['scenario']}", "", r["description"], "",
         f"- Schedule: {r['schedule']}",
+        f"- Target: `{r.get('target')}`",
         f"- SLO {c['sloMs']} ms · client timeout {c['timeout']} · nominal capacity {c['capacity']} req/s · "
         f"duration scale {c['scale']} · run {d:.1f} s",
         "", "| Measure | Count | Avg rate (/s) |", "|---|---:|---:|",
@@ -228,6 +232,8 @@ def render(r: dict, timeline: list[dict]) -> str:
         f"| ↳ 5xx | {t['status_5xx']} | {t['status_5xx'] / d:.1f} |",
         f"| ↳ unexpected 4xx | {t['status_4xx_unexpected']} | {t['status_4xx_unexpected'] / d:.1f} |",
         f"| ↳ network errors | {t['network_errors']} | {t['network_errors'] / d:.1f} |",
+        f"| Failures produced by FlowShield: rejections (429/503/413…) | {r['gateway_rejected']:.0f} | {r['gateway_rejected'] / d:.1f} |",
+        f"| Failures produced by FlowShield: upstream errors (502/504) | {r['gateway_upstream_error']:.0f} | {r['gateway_upstream_error'] / d:.1f} |",
         "", f"Goodput / offered: **{fmt(100 * r['goodput_ratio'] if r['goodput_ratio'] is not None else None)} %**",
         "", "| Client latency (ms) | n | p50 | p95 | p99 | max |", "|---|---:|---:|---:|---:|---:|",
         f"| All | {la['count']} | {fmt(la['p50'])} | {fmt(la['p95'])} | {fmt(la['p99'])} | {fmt(la['max'])} |",
@@ -267,10 +273,12 @@ def summary_row(run_dir: Path, link: str) -> str:
 
     k6 = res.get("k6-bench", {}).get("cpu_max_pct")
     be = res.get("demo-backend", {}).get("cpu_max_pct")
+    gw = res.get("gateway", {}).get("cpu_max_pct")
     ratio = 100 * (r["goodput_ratio"] or 0)
     return (f"| [{r['scenario']}]({link}) | {r['offered_rps']:.0f} | {r['generated_rps']:.0f} | "
             f"{r['dropped_iterations']:.0f} | {r['success_rps']:.0f} | {r['goodput_rps']:.0f} | {ratio:.1f} % | "
-            f"{t['timeouts']} | {t['status_5xx']} | {f(ls['p50'])} | {f(ls['p99'])} | {f(k6)} | {f(be)} |")
+            f"{t['timeouts']} | {t['status_5xx']} | {r.get('gateway_rejected', 0):.0f} | {f(ls['p50'])} | {f(ls['p99'])} | "
+            f"{f(k6)} | {f(be)} | {f(gw)} |")
 
 
 if __name__ == "__main__":

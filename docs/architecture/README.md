@@ -14,6 +14,7 @@ architecture baseline produced in Phase 0.
 | [07 — Core interfaces](07-core-interfaces.md) | Contracts for the ten core components |
 | [08 — Performance objectives](08-performance-objectives.md) | Proposed targets and measurement methodology |
 | [09 — Simulation environment](09-simulation-environment.md) | Phase 1: compose topology, demo backend capacity model, fault injection, benchmark settings and metric definitions |
+| [10 — Gateway](10-gateway.md) | Phase 2: implemented pipeline, protocol support and unsupported behaviour, configuration and precedence, security, telemetry, failure behaviour |
 
 Related documents:
 

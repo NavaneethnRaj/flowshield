@@ -19,3 +19,4 @@ supersedes the old one, and update the old one's status.
 | [0010](0010-conservative-failure-behaviour.md) | Conservative failure behaviour | Accepted |
 | [0011](0011-distributed-scalability-strategy.md) | Distributed scalability strategy | Accepted (direction), detailed design in Phase 8 |
 | [0012](0012-demo-backend-fastapi-simulation.md) | FastAPI single-process demo backend with simulated capacity | Accepted (amends 0001, 0005) |
+| [0013](0013-phase2-gateway-admission-and-protocol.md) | Phase 2 gateway: immediate rejection, route classes, RFC-conformant framing, file-based admin secret | Accepted |

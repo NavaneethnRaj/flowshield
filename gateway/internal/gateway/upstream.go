@@ -1,0 +1,94 @@
+package gateway
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"sync"
+	"time"
+
+	"flowshield/gateway/internal/admission"
+	"flowshield/gateway/internal/config"
+)
+
+// Upstream is one configured destination with its own connection pool,
+// concurrency limit and reverse proxy.
+type Upstream struct {
+	Name           string
+	Target         *url.URL
+	Limiter        *admission.Limiter
+	RequestTimeout time.Duration
+	PreserveHost   bool
+	transport      *http.Transport
+	proxy          *httputil.ReverseProxy
+}
+
+func buildTransport(u config.UpstreamConfig) (*http.Transport, error) {
+	dialer := &net.Dialer{Timeout: u.DialTimeout, KeepAlive: 30 * time.Second}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.TLS.ServerName}
+	if u.TLS.CAFile != "" {
+		pem, err := os.ReadFile(u.TLS.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("upstream %s: reading ca_file: %w", u.Name, err)
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("upstream %s: ca_file contains no PEM certificates", u.Name)
+		}
+		tlsCfg.RootCAs = pool
+	}
+	// Only reachable in development mode (enforced by config validation).
+	tlsCfg.InsecureSkipVerify = u.TLS.InsecureSkipVerify //nolint:gosec
+	return &http.Transport{
+		Proxy:                 nil, // never use HTTP(S)_PROXY from the environment
+		DialContext:           dialer.DialContext,
+		TLSClientConfig:       tlsCfg,
+		TLSHandshakeTimeout:   u.TLSHandshakeTimeout,
+		ResponseHeaderTimeout: u.ResponseHeaderTimeout,
+		ExpectContinueTimeout: time.Second,
+		IdleConnTimeout:       u.IdleConnTimeout,
+		MaxIdleConns:          u.MaxIdleConnsPerHost,
+		MaxIdleConnsPerHost:   u.MaxIdleConnsPerHost,
+		// Concurrency is already bounded by admission; this is a second safety net.
+		MaxConnsPerHost:    u.MaxConcurrency + u.MaxIdleConnsPerHost,
+		ForceAttemptHTTP2:  true,
+		DisableCompression: true, // pass Content-Encoding through untouched
+	}, nil
+}
+
+// instrumentedTransport measures dispatch time and time-to-response-headers.
+type instrumentedTransport struct{ base http.RoundTripper }
+
+func (t instrumentedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	st := stateFrom(r.Context())
+	if st != nil {
+		st.dispatched = time.Now()
+	}
+	resp, err := t.base.RoundTrip(r)
+	if st != nil {
+		st.upstreamHeaders = time.Now()
+	}
+	return resp, err
+}
+
+var errBodyTooLarge = errors.New("request body exceeds limit")
+
+// bufferPool recycles the reverse proxy's 32 KiB copy buffers; without it,
+// every proxied response allocates a fresh buffer.
+type bufferPool struct{ p sync.Pool }
+
+func newBufferPool() *bufferPool {
+	return &bufferPool{p: sync.Pool{New: func() any { b := make([]byte, 32<<10); return &b }}}
+}
+
+func (b *bufferPool) Get() []byte  { return *(b.p.Get().(*[]byte)) }
+func (b *bufferPool) Put(x []byte) { b.p.Put(&x) }

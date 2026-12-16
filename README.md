@@ -2,11 +2,11 @@
 
 **Adaptive traffic orchestration and overload protection for any HTTP application. Self-hosted, Docker-first, no code changes.**
 
-> **Project status: Phase 1 complete (Docker infrastructure and simulation environment).**
-> The FlowShield gateway does **not** exist yet. What runs today is the development
-> environment: a simulated upstream (demo backend), Prometheus, Grafana and k6
-> overload scenarios. The gateway image and the `docker run` example below show the
-> *target* interface, not a published artefact.
+> **Project status: Phase 2 (universal reverse proxy, fixed limits).**
+> The gateway runs standalone or in the development environment and enforces **fixed**
+> concurrency limits, rate limits, size and connection limits. Adaptive limits, queues and the
+> control plane come in later phases. The image is built locally (`flowshield-gateway:dev`);
+> it is not published to a registry.
 > See [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
 ## What it will do
@@ -29,9 +29,13 @@ Main features (planned, by phase):
 - Reproducible benchmarks and a development release (Phase 7)
 - Optional distributed coordination for multi-instance deployments (Phase 8)
 
-## Target integration (not yet implemented)
+## Protect an existing application (Phase 2)
+
+Build the image, then run it next to your application. No code changes are needed.
+See [`docs/integration/standalone.md`](docs/integration/standalone.md).
 
 ```bash
+docker build -t flowshield-gateway:dev --target runtime gateway/
 docker run -d \
   --name flowshield \
   -p 8080:8080 \
@@ -53,13 +57,14 @@ docker run -d \
 | Development workflow | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
 | Changes | [`CHANGELOG.md`](CHANGELOG.md) |
 
-## Development environment (Phase 1)
+## Development environment
 
 ```bash
-make dev               # demo backend + Prometheus + Grafana (http://127.0.0.1:3001)
+make dev               # gateway (:8080) → demo backend, Prometheus, Grafana (http://127.0.0.1:3001)
 make test              # unit tests, lint, config and docs checks (in containers)
 make test-integration  # end-to-end checks against the running stack
 make benchmark         # baseline k6 scenarios against the backend without FlowShield
+make compare           # direct vs gateway (unrestricted / fixed concurrency / rate limit)
 make stop
 ```
 

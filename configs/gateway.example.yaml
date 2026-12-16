@@ -1,0 +1,74 @@
+# FlowShield gateway configuration: annotated example (all keys optional except one upstream).
+# Load with FLOWSHIELD_CONFIG_FILE=/etc/flowshield/gateway.yaml. Environment variables
+# (FLOWSHIELD_*) override values from this file. Unknown keys are rejected.
+# Reference: docs/architecture/10-gateway.md
+
+mode: production                # production | development (development permits insecure upstream TLS)
+
+server:
+  listen: ":8080"
+  read_header_timeout: 10s
+  read_timeout: 60s             # whole request incl. body; 0 disables
+  write_timeout: 0s             # 0: rely on upstreams[].request_timeout (allows streaming)
+  idle_timeout: 120s
+  shutdown_timeout: 30s         # drain in-flight requests on SIGTERM
+  shutdown_delay: 0s            # keep serving with /readyz=503 before draining (LB deregistration)
+  max_header_bytes: 65536
+  max_connections: 10000        # excess connections are closed immediately
+  allow_websocket: false        # true: tunnel Upgrade requests (each holds a permit while open)
+  allowed_methods: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS]
+  # tls_cert_file: /run/secrets/tls.crt   # enables HTTPS (and HTTP/2) on the proxy listener
+  # tls_key_file:  /run/secrets/tls.key
+
+admin:
+  listen: ":8081"               # /livez /readyz /metrics /status. Never publish this port
+  # token_file: /run/secrets/flowshield_admin_token   # or FLOWSHIELD_ADMIN_TOKEN
+
+limits:
+  max_concurrency: 256          # default per-upstream concurrency limit (no "unlimited")
+  max_request_body_bytes: 10MiB
+  rate_limit: {rps: 0, burst: 0} # global token bucket; rps 0 = off
+
+upstreams:
+  - name: default
+    url: http://backend:8000
+    # max_concurrency: 64       # defaults to limits.max_concurrency
+    preserve_host: false        # true: send the client's Host header upstream
+    dial_timeout: 5s
+    tls_handshake_timeout: 10s
+    response_header_timeout: 30s
+    request_timeout: 60s        # hard deadline for the whole exchange incl. streaming
+    idle_conn_timeout: 90s
+    max_idle_conns_per_host: 256
+    tls:
+      ca_file: ""               # extra CA bundle (PEM) for HTTPS upstreams
+      server_name: ""           # override SNI / verification name
+      insecure_skip_verify: false
+
+# Routes classify requests (longest path prefix wins, optional method filter) so
+# that endpoints with different costs get separate limits. Unmatched → route "default".
+routes:
+  - name: bookings-write
+    path_prefix: /api/bookings
+    methods: [POST]
+    max_concurrency: 8          # in addition to the upstream limit
+    rate_limit: {rps: 50, burst: 20}
+    max_request_body_bytes: 64KiB
+
+security:
+  allowed_upstream_hosts: [backend]  # every upstream host must be listed (when non-empty)
+  trusted_proxies: []                # e.g. ["10.0.0.0/8"]: only these may set X-Forwarded-*
+  allowed_hosts: []                  # e.g. ["shop.example.com"]: inbound Host allowlist
+  allow_link_local_upstreams: false
+
+logging:
+  level: info
+  access_log: true
+  access_log_sample_rate: 1.0
+  rejection_logs_per_sec: 10
+  log_headers: false            # true logs request headers with sensitive ones redacted
+  # redact_headers / redact_query_params: defaults cover Authorization, Cookie, tokens, passwords, keys
+
+request_id:
+  header: X-Request-Id
+  trust_incoming: true          # keep a well-formed incoming ID, else generate one

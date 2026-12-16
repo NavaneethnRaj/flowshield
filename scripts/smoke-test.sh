@@ -34,13 +34,15 @@ echo "==> starting environment"
 docker compose up -d --build --wait >/dev/null 2>&1
 
 echo "==> containers"
-for svc in demo-backend prometheus grafana; do
+for svc in gateway demo-backend prometheus grafana; do
   check "$svc healthy" bash -c "docker compose ps --format '{{.Service}} {{.Health}}' | grep -qx '$svc healthy'"
 done
 check "demo-backend has no published host port" bash -c '[[ -z "$(docker port "$(docker compose ps -q demo-backend)")" ]]'
 check "demo-backend runs as non-root" bash -c "[[ \$(docker compose exec -T demo-backend id -u) != 0 ]]"
 check "prometheus runs as non-root" bash -c "[[ \$(docker compose exec -T prometheus id -u) != 0 ]]"
 check "grafana runs as non-root" bash -c "[[ \$(docker compose exec -T grafana id -u) != 0 ]]"
+check "gateway runs as non-root" bash -c "[[ \$(docker inspect -f '{{.Config.User}}' \$(docker compose ps -q gateway)) == 65532:65532 ]]"
+check "gateway admin port not published" bash -c '[[ -z "$(docker port "$(docker compose ps -q gateway)" 8081 2>/dev/null)" ]]'
 check "demo-backend root filesystem read-only" bash -c "! docker compose exec -T demo-backend touch /app/x"
 
 echo "==> backend endpoints"
@@ -51,6 +53,15 @@ for p in /api/light /api/slow /api/cpu /api/db /api/contention /api/external /ap
 done
 check "POST /api/bookings 201" status_is 201 POST /api/bookings '{"event_id":1,"quantity":1}'
 check "GET /api/fail?status=503 → 503" status_is 503 GET "/api/fail?status=503"
+
+echo "==> gateway"
+GW="http://127.0.0.1:$(grep -E '^GATEWAY_HOST_PORT=' .env | cut -d= -f2 || echo 8080)"
+check "GET through gateway → 200" bash -c "[[ \$(curl -s -o /dev/null -w '%{http_code}' $GW/api/light) == 200 ]]"
+check "POST through gateway → 201" bash -c "[[ \$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{\"event_id\":1}' $GW/api/bookings) == 201 ]]"
+check "upstream status propagated (503 from /api/fail)" bash -c "curl -s -D - -o /dev/null '$GW/api/fail?status=503' | grep -q '^HTTP/1.1 503' && ! curl -s -D - -o /dev/null '$GW/api/fail?status=503' | grep -qi x-flowshield-reject-reason"
+check "absolute-form proxy request refused" bash -c "curl -s -o /dev/null -w '%{http_code}' --request-target 'http://example.com/' $GW | grep -qx 400"
+check "concurrency limit → 503 concurrency_limit" bash -c "for i in \$(seq 40); do curl -s -o /dev/null -D - '$GW/api/slow?ms=1500' & done 2>/dev/null | grep -qi 'x-flowshield-reject-reason: concurrency_limit'; wait"
+check "admin metrics require token" bash -c "docker run --rm --network flowshield_observability curlimages/curl:8.11.1 -s -o /dev/null -w '%{http_code}' http://gateway:8081/metrics | grep -qx 401"
 
 echo "==> fault injection"
 check "admin requires token" bash -c "docker compose exec -T demo-backend python -I -c \"
@@ -76,6 +87,8 @@ check "  → /api/light returns 200" status_is 200 GET /api/light
 echo "==> observability"
 sleep 6  # one scrape interval + margin
 check "prometheus target demo-backend up" bash -c "prom 'up%7Bjob%3D%22demo-backend%22%7D' | grep -q '\"1\"'"
+check "prometheus target gateway up (bearer token)" bash -c "prom 'up%7Bjob%3D%22gateway%22%7D' | grep -q '\"1\"'"
+check "prometheus has gateway rejections" bash -c "prom 'sum(flowshield_rejections_total)' | grep -q '\"value\"'"
 check "prometheus has demo_http_requests_total samples" bash -c "prom 'sum(demo_http_requests_total)' | grep -q '\"value\"'"
 check "prometheus has process CPU/memory metrics" bash -c "prom 'process_resident_memory_bytes%7Bjob%3D%22demo-backend%22%7D' | grep -q '\"value\"'"
 check "prometheus saw injected 5xx" bash -c "prom 'sum(demo_http_requests_total%7Bstatus%3D~%225..%22%7D)' | grep -q '\"value\"'"
