@@ -103,9 +103,10 @@ func (c *Config) Validate() error {
 		}
 		names[u.Name] = true
 		c.validateUpstreamURL(p, u, add)
-		if u.MaxConcurrency < 1 || u.MaxConcurrency > MaxConcurrencyCeiling {
+		if u.MaxConcurrency < 0 || u.MaxConcurrency > MaxConcurrencyCeiling {
 			add("%s: max_concurrency must be in [1, %d]", p, MaxConcurrencyCeiling)
 		}
+		c.UpstreamConcurrency(i).validate(p+".concurrency", add)
 		for name, d := range map[string]time.Duration{"dial_timeout": u.DialTimeout,
 			"tls_handshake_timeout": u.TLSHandshakeTimeout, "response_header_timeout": u.ResponseHeaderTimeout,
 			"request_timeout": u.RequestTimeout, "idle_conn_timeout": u.IdleConnTimeout} {
@@ -118,6 +119,12 @@ func (c *Config) Validate() error {
 		}
 		if u.TLS.InsecureSkipVerify && c.Mode != ModeDevelopment {
 			add("%s: tls.insecure_skip_verify is only permitted in development mode", p)
+		}
+		if u.RateLimit != nil {
+			validateRate(p+".rate_limit", *u.RateLimit, add)
+		}
+		if u.CircuitBreaker != nil {
+			validateCB(p+".circuit_breaker", *u.CircuitBreaker, add)
 		}
 		if u.TLS.CAFile != "" {
 			if _, err := os.Stat(u.TLS.CAFile); err != nil {
@@ -136,8 +143,39 @@ func (c *Config) Validate() error {
 			add("%s: name is required, unique, and not \"default\"", p)
 		}
 		routeNames[r.Name] = true
-		if !strings.HasPrefix(r.PathPrefix, "/") {
+		switch {
+		case r.Path != "" && r.PathPrefix != "":
+			add("%s: set either path or path_prefix, not both", p)
+		case r.Path != "":
+			if _, err := ParseRouteTemplate(r.Path); err != nil {
+				add("%s: path: %v", p, err)
+			}
+		case !strings.HasPrefix(r.PathPrefix, "/"):
 			add("%s: path_prefix must start with /", p)
+		}
+		if len(r.Hosts) > MaxRouteHosts {
+			add("%s: at most %d hosts", p, MaxRouteHosts)
+		}
+		for _, h := range r.Hosts {
+			if h == "" || strings.ContainsAny(h, " /:@") {
+				add("%s: invalid host %q (hostname only, no port)", p, h)
+			}
+		}
+		if len(r.Headers) > MaxRouteHeaders {
+			add("%s: at most %d header conditions", p, MaxRouteHeaders)
+		}
+		switch r.HeaderSource {
+		case "", HeaderSourceTrustedProxy, HeaderSourceAny:
+		default:
+			add("%s: header_source must be %q or %q", p, HeaderSourceTrustedProxy, HeaderSourceAny)
+		}
+		for k := range r.Headers {
+			if !validHeaderName(k) {
+				add("%s: invalid header name %q", p, k)
+			}
+		}
+		if r.Workload != "" && !slices.ContainsFunc(c.workloadConfigs(), func(w WorkloadConfig) bool { return w.Name == r.Workload }) {
+			add("%s: unknown workload %q", p, r.Workload)
 		}
 		if r.Upstream != "" && !names[r.Upstream] {
 			add("%s: unknown upstream %q", p, r.Upstream)
@@ -150,6 +188,9 @@ func (c *Config) Validate() error {
 		if r.MaxConcurrency < 0 || r.MaxConcurrency > MaxConcurrencyCeiling {
 			add("%s: max_concurrency must be in [0, %d] (0 = only the upstream limit applies)", p, MaxConcurrencyCeiling)
 		}
+		if rc := c.RouteConcurrency(i); rc != nil {
+			rc.validate(p+".concurrency", add)
+		}
 		if r.RateLimit != nil {
 			validateRate(p+".rate_limit", *r.RateLimit, add)
 		}
@@ -157,6 +198,8 @@ func (c *Config) Validate() error {
 			add("%s: max_request_body_bytes must be in [0, %d]", p, MaxBodyCeiling)
 		}
 	}
+
+	c.validateTraffic(add)
 
 	if _, err := ParseTrustedProxies(c.Security.TrustedProxies); err != nil {
 		add("security.trusted_proxies: %v", err)
@@ -247,4 +290,16 @@ func ParseTrustedProxies(entries []string) ([]netip.Prefix, error) {
 		out = append(out, netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen()))
 	}
 	return out, nil
+}
+
+func validHeaderName(s string) bool {
+	if s == "" || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
 }

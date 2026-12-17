@@ -72,7 +72,7 @@ func BenchmarkThroughGateway(b *testing.B) {
 
 func BenchmarkClassifier(b *testing.B) {
 	c := newClassifier([]*Route{{Name: "a", Prefix: "/api/a"}, {Name: "b", Prefix: "/api/bookings", Methods: []string{"POST"}},
-		{Name: "c", Prefix: "/static/"}}, &Route{Name: "default", Prefix: "/"})
+		{Name: "c", Prefix: "/static/"}}, &Route{Name: "default", Prefix: "/"}, trust{})
 	r := httptest.NewRequest(http.MethodPost, "/api/bookings/123?x=1", nil)
 	b.ReportAllocs()
 	for b.Loop() {

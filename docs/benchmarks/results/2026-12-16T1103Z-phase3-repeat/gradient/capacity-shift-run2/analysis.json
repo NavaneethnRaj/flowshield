@@ -1,0 +1,182 @@
+{
+ "scenario": "capacity-shift",
+ "description": "Capacity shift under constant 1.5\u00d7 load: 4 workers (0\u201350 s), full (50\u2013110 s), slowdown \u00d72.5 (110\u2013170 s), full (170\u2013220 s).",
+ "schedule": "constant 480 req/s for 220s; workers\u00d70.25 t=0\u201350s; latency\u00d72.5 t=110\u2013170s",
+ "config": {
+  "baseUrl": "http://gateway:8080",
+  "adminUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "duration_s": 220.190231011,
+ "offered_iterations": 105603.0,
+ "offered_rps": 479.5989336816873,
+ "generated_rps": 479.5898506265907,
+ "dropped_iterations": 0.0,
+ "success_rps": 209.0056392996878,
+ "goodput_rps": 206.88928746218636,
+ "goodput_ratio": 0.43137979034686513,
+ "totals": {
+  "requests": 105601,
+  "success": 46021,
+  "goodput": 45555,
+  "success_slo_violation": 466,
+  "failed": 59580,
+  "timeouts": 0,
+  "status_5xx": 59580,
+  "status_4xx_unexpected": 0,
+  "network_errors": 0,
+  "latency_all_ms": {
+   "count": 105601,
+   "p50": 0.280268,
+   "p95": 237.885359,
+   "p99": 251.367288,
+   "max": 914.943403
+  },
+  "latency_success_ms": {
+   "count": 46021,
+   "p50": 156.711307,
+   "p95": 245.689098,
+   "p99": 500.839534,
+   "max": 914.943403
+  },
+  "latency_failed_ms": {
+   "count": 59580,
+   "p50": 0.18779,
+   "p95": 0.32444,
+   "p99": 0.443264,
+   "max": 4.732724
+  }
+ },
+ "target": "http://gateway:8080",
+ "gateway_rejected": 59580,
+ "gateway_upstream_error": 0,
+ "endpoints": {
+  "/api/slow": {
+   "requests": 105601,
+   "success": 46021,
+   "goodput": 45555,
+   "success_slo_violation": 466,
+   "failed": 59580,
+   "timeouts": 0,
+   "status_5xx": 59580,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 105601,
+    "p50": 0.280268,
+    "p95": 237.885359,
+    "p99": 251.367288,
+    "max": 914.943403
+   },
+   "latency_success_ms": {
+    "count": 46021,
+    "p50": 156.711307,
+    "p95": 245.689098,
+    "p99": 500.839534,
+    "max": 914.943403
+   },
+   "latency_failed_ms": {
+    "count": 59580,
+    "p50": 0.18779,
+    "p95": 0.32444,
+    "p99": 0.443264,
+    "max": 4.732724
+   }
+  }
+ },
+ "resources": {
+  "gateway": {
+   "samples": 108,
+   "cpu_avg_pct": 12.855555555555556,
+   "cpu_max_pct": 34.56,
+   "mem_max_mib": 54.02
+  },
+  "demo-backend": {
+   "samples": 108,
+   "cpu_avg_pct": 22.955833333333334,
+   "cpu_max_pct": 96.47,
+   "mem_max_mib": 125.3
+  },
+  "prometheus": {
+   "samples": 108,
+   "cpu_avg_pct": 0.8062962962962963,
+   "cpu_max_pct": 5.74,
+   "mem_max_mib": 52.92
+  },
+  "grafana": {
+   "samples": 108,
+   "cpu_avg_pct": 0.8630555555555555,
+   "cpu_max_pct": 7.5,
+   "mem_max_mib": 97.71
+  },
+  "k6-bench": {
+   "samples": 107,
+   "cpu_avg_pct": 21.41841121495327,
+   "cpu_max_pct": 70.02,
+   "mem_max_mib": 543.8
+  }
+ },
+ "timeline_bucket_s": 5,
+ "controller": {
+  "algorithm": "gradient",
+  "mode": "protect",
+  "limit_min": 17.0,
+  "limit_max": 70.0,
+  "limit_mean": 36.630434782608695,
+  "limit_changes_5s": 29,
+  "direction_reversals_5s": 14,
+  "points": 46,
+  "limit_by_offset": {
+   "0": 52.0,
+   "5": 31.0,
+   "10": 18.0,
+   "15": 19.0,
+   "20": 17.0,
+   "25": 17.0,
+   "30": 18.0,
+   "35": 19.0,
+   "40": 18.0,
+   "45": 17.0,
+   "50": 29.0,
+   "55": 36.0,
+   "60": 35.0,
+   "65": 35.0,
+   "70": 36.0,
+   "75": 37.0,
+   "80": 36.0,
+   "85": 35.0,
+   "90": 36.0,
+   "95": 37.0,
+   "100": 37.0,
+   "105": 37.0,
+   "110": 23.0,
+   "115": 26.0,
+   "120": 28.0,
+   "125": 29.0,
+   "130": 29.0,
+   "135": 29.0,
+   "140": 30.0,
+   "145": 29.0,
+   "150": 29.0,
+   "155": 29.0,
+   "160": 29.0,
+   "165": 29.0,
+   "170": 43.0,
+   "175": 57.0,
+   "180": 58.0,
+   "185": 58.0,
+   "190": 59.0,
+   "195": 59.0,
+   "200": 58.0,
+   "205": 58.0,
+   "210": 58.0,
+   "215": 58.0,
+   "220": 58.0
+  }
+ }
+}

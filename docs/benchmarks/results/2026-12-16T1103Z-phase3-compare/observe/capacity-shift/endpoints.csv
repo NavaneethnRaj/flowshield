@@ -1,0 +1,2 @@
+endpoint,requests,success,goodput,timeouts,5xx,4xx_unexpected,success_p50_ms,success_p95_ms,success_p99_ms
+/api/slow,105600,32087,44,14208,59305,0,808.2,824.5,1647.0

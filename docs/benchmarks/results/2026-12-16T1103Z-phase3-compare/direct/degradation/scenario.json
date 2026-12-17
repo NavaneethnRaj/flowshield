@@ -1,0 +1,17 @@
+{
+ "scenario": "degradation",
+ "description": "Backend slowdown (latency ×2.5, effective capacity ≈ 0.4×) under steady 0.7× load, then recovery.",
+ "schedule": "constant 224 req/s for 150s; slowdown ×2.5 from t=30s for 60s",
+ "cfg": {
+  "baseUrl": "http://demo-backend:8000",
+  "adminUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "gateway_rejected": 0,
+ "gateway_upstream_error": 0
+}

@@ -20,3 +20,6 @@ supersedes the old one, and update the old one's status.
 | [0011](0011-distributed-scalability-strategy.md) | Distributed scalability strategy | Accepted (direction), detailed design in Phase 8 |
 | [0012](0012-demo-backend-fastapi-simulation.md) | FastAPI single-process demo backend with simulated capacity | Accepted (amends 0001, 0005) |
 | [0013](0013-phase2-gateway-admission-and-protocol.md) | Phase 2 gateway: immediate rejection, route classes, RFC-conformant framing, file-based admin secret | Accepted |
+| [0014](0014-adaptive-concurrency-defaults.md) | Gradient is the default adaptive algorithm; controller design choices | Accepted (amends 0008) |
+| [0015](0015-queue-scheduling.md) | One scheduler, per-workload bounded queues, priority with aging and weighted fairness | Accepted (refines 0009) |
+| [0016](0016-client-identity-circuit-breaker-long-lived.md) | Client identity, circuit-breaker defaults, long-lived connections | Accepted |

@@ -51,6 +51,7 @@ mitigation is implemented and tested.
 | T-12 | **Admin/metrics endpoint exposure** | I, D | TB4 | M / M | Admin listener on a separate port, never published by default; bound to internal network; `/status` read-only; optional auth token. | 2 | — |
 | T-13 | **Supply-chain / container risk** | T, E | build | L / H | Pinned dependencies and image digests/tags; minimal (distroless/slim) runtime images; non-root users; read-only root filesystem where possible; `govulncheck`, `pip-audit`, `npm audit`, image scanning (e.g. Trivy) in Phase 7. | 1–7 | — |
 | T-14 | **Header/response injection** via reflected values in rejection responses | T | TB1 | L / M | Rejection bodies are static templates; no request data reflected; reason codes from closed enumeration. | 2 | — |
+| T-17 | **Adversarial manipulation of adaptive limits**: clients send deliberately slow or expensive requests (or a slow-responding endpoint is targeted) to inflate latency and drive a shared scope's limit down, denying service to others | D | TB1→TB2 | M / M | Per-route scopes isolate expensive endpoints; `min_limit` floor; gateway rejections never count as failures; rate limits; decision events expose the cause. Per-client limits in Phase 4 | 3 | Within one shared scope, the attack can still reduce the limit to `min_limit` while it lasts |
 | T-16 | **Development fault-injection API reachable in a real deployment** (demo backend `/admin`) | T, D | internal | L / M | Router mounted only when `DEMO_ENV=development` (production default); constant-time token check (`DEMO_ADMIN_TOKEN`, random per `.env`); backend has no published port; tests assert 404 in production mode and 401 without token. The demo backend is never a production component. | 1 | Anyone on the internal dev network with the token can degrade the demo backend; this is by design. |
 | T-15 | **Distributed coordination tampering** (Redis) | T, D | internal | L / M | Redis internal-only, authenticated; data plane treats Redis as advisory with conservative local fallback (ADR-0011). | 8 | — |
 
@@ -70,6 +71,20 @@ mitigation is implemented and tested.
 
 Still open after Phase 2: per-client (keyed) rate limiting for T-01/T-09 (Phase 4),
 dependency and image scanning (Phase 7).
+
+## 4a. Phase 4 implementation status
+
+| Threat | Implemented mitigation | Verified by |
+|---|---|---|
+| T-01 / T-09 floods, queue exhaustion | Per-client token buckets (IP, IPv6 /64, or header identity only from trusted proxies); bounded client table with LRU and idle expiry; rate limits run before queueing; per-workload bounded queues plus a global cap; overflow rejected at once; cancelled waiters removed | `TestClientRateLimitAndTrustedIdentity`, `TestClientLimiterBoundedAndExpires`, `TestQueueOverflowTimeoutAndCancellation`, `TestOverflowAndGlobalCap` |
+| T-08 spoofed identity / classification | Identity headers and route header conditions believed only from trusted proxies by default | `TestClassificationTemplatesHostsHeadersAndDefault`, `TestClientRateLimitAndTrustedIdentity` |
+| T-10 amplification during outages | Circuit breaker on by default; only upstream failures count; open circuit rejects waiters; still no gateway retries | `TestCircuitOpensFastFailsAndRecovers`, `TestLocalRejectionsDoNotTripCircuit` |
+| T-12 admin mutation | Circuit reset/open only on the admin listener, only with a token (403 without one, 401 with a wrong one) | `TestCircuitManualControlAndQueuedRejection`, `TestCircuitControlRefusedWithoutToken` |
+| T-17 adaptive-limit manipulation | Per-workload scopes and budgets; per-client limits; long-lived streams excluded from samples | `TestLongLivedStreamsUseStreamSlotsAndMaxDuration` |
+| T-06 leakage | No paths, header values or client identities in metric labels; `/status` shows header-condition names only | `TestClassificationTemplatesHostsHeadersAndDefault`, `TestStatusAndQueuesEndpoints` |
+
+New residual risk: a client that can reach the gateway only through an unlisted load balancer shares
+that balancer's identity (per-client limits then act as a per-balancer limit).
 
 ## 5. Security requirements derived for Phase 2 (gateway)
 

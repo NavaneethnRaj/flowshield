@@ -14,6 +14,8 @@ architecture baseline produced in Phase 0.
 | [07 — Core interfaces](07-core-interfaces.md) | Contracts for the ten core components |
 | [08 — Performance objectives](08-performance-objectives.md) | Proposed targets and measurement methodology |
 | [09 — Simulation environment](09-simulation-environment.md) | Phase 1: compose topology, demo backend capacity model, fault injection, benchmark settings and metric definitions |
+| [11 — Adaptive concurrency](11-adaptive-concurrency.md) | Phase 3: controllers (fixed, AIMD, gradient), signals, shared guards, capacity estimation, observe/protect modes, failure behaviour, limitations |
+| [12 — Traffic management](12-traffic-management.md) | Phase 4: classification, hierarchical budgets, bounded queues and scheduling, layered and per-client rate limits, circuit breakers, request lifecycle, policies, long-lived connections |
 | [10 — Gateway](10-gateway.md) | Phase 2: implemented pipeline, protocol support and unsupported behaviour, configuration and precedence, security, telemetry, failure behaviour |
 
 Related documents:

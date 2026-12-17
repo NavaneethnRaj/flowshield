@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"flowshield/gateway/internal/admission"
+	"flowshield/gateway/internal/circuit"
 	"flowshield/gateway/internal/config"
+	"flowshield/gateway/internal/control"
 )
 
 // Upstream is one configured destination with its own connection pool,
@@ -23,13 +25,17 @@ type Upstream struct {
 	Name           string
 	Target         *url.URL
 	Limiter        *admission.Limiter
+	Controller     *control.Controller
 	RequestTimeout time.Duration
 	PreserveHost   bool
+	Bucket         *admission.TokenBucket // application-level rate limit
+	Breaker        *circuit.Breaker       // nil when disabled
+	failStatus     map[int]bool           // statuses the breaker counts as failures
 	transport      *http.Transport
 	proxy          *httputil.ReverseProxy
 }
 
-func buildTransport(u config.UpstreamConfig) (*http.Transport, error) {
+func buildTransport(u config.UpstreamConfig, maxLimit int) (*http.Transport, error) {
 	dialer := &net.Dialer{Timeout: u.DialTimeout, KeepAlive: 30 * time.Second}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.TLS.ServerName}
 	if u.TLS.CAFile != "" {
@@ -59,19 +65,23 @@ func buildTransport(u config.UpstreamConfig) (*http.Transport, error) {
 		MaxIdleConns:          u.MaxIdleConnsPerHost,
 		MaxIdleConnsPerHost:   u.MaxIdleConnsPerHost,
 		// Concurrency is already bounded by admission; this is a second safety net.
-		MaxConnsPerHost:    u.MaxConcurrency + u.MaxIdleConnsPerHost,
+		MaxConnsPerHost:    maxLimit + u.MaxIdleConnsPerHost,
 		ForceAttemptHTTP2:  true,
 		DisableCompression: true, // pass Content-Encoding through untouched
 	}, nil
 }
 
 // instrumentedTransport measures dispatch time and time-to-response-headers.
-type instrumentedTransport struct{ base http.RoundTripper }
+type instrumentedTransport struct {
+	base http.RoundTripper
+	g    *Gateway
+}
 
 func (t instrumentedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	st := stateFrom(r.Context())
 	if st != nil {
 		st.dispatched = time.Now()
+		t.g.to(st, stForwarded)
 	}
 	resp, err := t.base.RoundTrip(r)
 	if st != nil {

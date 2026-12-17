@@ -1,6 +1,7 @@
 package admission
 
 import (
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,7 +16,7 @@ func TestLimiterEnforcesLimit(t *testing.T) {
 	if l.TryAcquire() {
 		t.Fatal("third acquire must fail")
 	}
-	l.release()
+	l.release(1)
 	if !l.TryAcquire() {
 		t.Fatal("slot should be free after release")
 	}
@@ -55,7 +56,7 @@ func TestReleaseWithoutAcquirePanics(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	NewLimiter("x", 1).release()
+	NewLimiter("x", 1).release(1)
 }
 
 // Many goroutines contend; observed concurrency must never exceed the limit and
@@ -149,5 +150,116 @@ func TestTokenBucketConcurrent(t *testing.T) {
 	wg.Wait()
 	if n := ok.Load(); n < 100 || n > 102 {
 		t.Fatalf("expected ~100 admitted, got %d", n)
+	}
+}
+
+// ---- Phase 4 ------------------------------------------------------------------------
+
+func TestWeightedClaimsAllOrNothing(t *testing.T) {
+	route, budget, app := NewLimiter("route", 5), NewLimiter("budget", 4), NewLimiter("app", 1)
+	p, full := AcquireClaims([]Claim{{L: route, N: 1}, {L: budget, N: 3}, {L: app, N: 1}})
+	if p == nil || budget.InFlight() != 3 {
+		t.Fatalf("weighted acquire failed: %v", full)
+	}
+	// budget has 1 unit left: a cost-3 claim must fail and roll back the route unit.
+	p2, full := AcquireClaims([]Claim{{L: route, N: 1}, {L: budget, N: 3}, {L: app, N: 1}})
+	if p2 != nil || full != budget || route.InFlight() != 1 {
+		t.Fatalf("want rollback with budget full; route inflight=%d", route.InFlight())
+	}
+	released := 0
+	p.OnRelease(func() { released++ })
+	p.Release()
+	p.Release()
+	if released != 1 || route.InFlight()+budget.InFlight()+app.InFlight() != 0 {
+		t.Fatalf("release hook ran %d times; inflight not zero", released)
+	}
+}
+
+func TestTokenBucketRefund(t *testing.T) {
+	now := time.Unix(0, 0)
+	b := NewTokenBucket("b", 1, 2, func() time.Time { return now })
+	b.Allow()
+	b.Allow()
+	if ok, _ := b.Allow(); ok {
+		t.Fatal("bucket should be empty")
+	}
+	b.Refund()
+	if ok, _ := b.Allow(); !ok {
+		t.Fatal("refunded token must be usable")
+	}
+	b.Refund()
+	b.Refund()
+	b.Refund()
+	if b.Tokens() != 2 {
+		t.Fatalf("refund must not exceed burst: %v", b.Tokens())
+	}
+}
+
+func TestClientLimiterPerClientBurstAndRefill(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := NewClientLimiter("c", 10, 2, 100, time.Minute, func() time.Time { return now })
+	for i := 0; i < 2; i++ {
+		if ok, _ := c.Allow("a"); !ok {
+			t.Fatal("burst of 2 expected")
+		}
+	}
+	ok, wait := c.Allow("a")
+	if ok || wait != 100*time.Millisecond {
+		t.Fatalf("client a must be limited with 100ms wait, got %v %v", ok, wait)
+	}
+	if ok, _ := c.Allow("b"); !ok {
+		t.Fatal("client b is independent of a")
+	}
+	now = now.Add(100 * time.Millisecond)
+	if ok, _ := c.Allow("a"); !ok {
+		t.Fatal("refilled after 100ms at 10/s")
+	}
+}
+
+func TestClientLimiterBoundedAndExpires(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := NewClientLimiter("c", 1, 1, 64*4, time.Minute, func() time.Time { return now })
+	for i := 0; i < 10_000; i++ {
+		c.Allow(fmt.Sprintf("client-%d", i))
+	}
+	if c.Len() > c.Capacity() || c.Capacity() != 256 {
+		t.Fatalf("table must stay bounded: len=%d cap=%d", c.Len(), c.Capacity())
+	}
+	if c.Evictions() < 10_000-256 {
+		t.Fatalf("evictions not counted: %d", c.Evictions())
+	}
+	now = now.Add(2 * time.Minute)
+	c.Allow("fresh")
+	c.Sweep()
+	if c.Len() != 1 || c.Expired() == 0 {
+		t.Fatalf("idle entries must expire: len=%d expired=%d", c.Len(), c.Expired())
+	}
+}
+
+func TestClientLimiterNilAndRace(t *testing.T) {
+	var nilC *ClientLimiter
+	if ok, _ := nilC.Allow("x"); !ok || nilC.Len() != 0 {
+		t.Fatal("nil limiter allows everything")
+	}
+	if NewClientLimiter("c", 0, 1, 10, time.Minute, nil) != nil {
+		t.Fatal("rate 0 disables")
+	}
+	c := NewClientLimiter("c", 1000, 10, 1000, time.Minute, nil)
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 2000; i++ {
+				c.Allow(fmt.Sprintf("k%d", (i*g)%3000))
+				if i%500 == 0 {
+					c.Sweep()
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+	if c.Len() > c.Capacity() {
+		t.Fatal("bound exceeded under concurrency")
 	}
 }

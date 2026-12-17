@@ -117,6 +117,41 @@ def resource_stats(path: Path) -> dict[str, dict[str, float]]:
             for n, v in per.items() if v["cpu"]}
 
 
+def controller_stats(path: Path, t0: int | None) -> dict | None:
+    """Limit time series (Prometheus, 5 s) → range, changes, direction reversals."""
+    if not path.exists() or t0 is None:
+        return None
+    try:
+        data = json.loads(path.read_text())
+        res = data["flowshield_concurrency_limit"]["data"]["result"]
+        if res and res[0]["metric"].get("mode") == "observe":  # report the recommendation
+            res = data["flowshield_concurrency_recommended"]["data"]["result"]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return None
+    if not res:
+        return None
+    series = [(int(float(ts)), float(v)) for ts, v in res[0]["values"]]
+    vals = [v for _, v in series]
+    changes = reversals = 0
+    last_dir = 0
+    for (_, a), (_, b) in zip(series, series[1:]):
+        if b != a:
+            changes += 1
+            d = 1 if b > a else -1
+            if last_dir and d != last_dir:
+                reversals += 1
+            last_dir = d
+    by_offset = {}
+    for ts, v in series:
+        off = ts - t0
+        if off >= 0:
+            by_offset[str(off - off % 5)] = v
+    return {"algorithm": res[0]["metric"].get("algorithm"), "mode": res[0]["metric"].get("mode"),
+            "limit_min": min(vals), "limit_max": max(vals), "limit_mean": sum(vals) / len(vals),
+            "limit_changes_5s": changes, "direction_reversals_5s": reversals, "points": len(vals),
+            "limit_by_offset": by_offset}
+
+
 def main(run_dir: Path) -> None:
     meta = json.loads((run_dir / "scenario.json").read_text())
     summary = json.loads((run_dir / "summary.json").read_text())
@@ -189,11 +224,19 @@ def main(run_dir: Path) -> None:
         "endpoints": {k: v.as_dict() for k, v in sorted(per_ep.items())},
         "resources": resource_stats(run_dir / "stats.jsonl"),
         "timeline_bucket_s": BUCKET_S,
+        "controller": controller_stats(run_dir / "controller.json", t0),
     }
+    if result["controller"]:
+        lim = result["controller"]["limit_by_offset"]
+        for row in timeline:
+            row["limit"] = lim.get(str(row["t_start_s"] - row["t_start_s"] % 5))
     (run_dir / "analysis.json").write_text(json.dumps(result, indent=1))
 
     with (run_dir / "timeline.csv").open("w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(timeline[0].keys()) if timeline else ["t_start_s"])
+        fields = list(timeline[0].keys()) if timeline else ["t_start_s"]
+        if any("limit" in r for r in timeline) and "limit" not in fields:
+            fields.append("limit")
+        w = csv.DictWriter(fh, fieldnames=fields)
         w.writeheader()
         for r in timeline:
             w.writerow({k: (f"{v:.2f}" if isinstance(v, float) else v) for k, v in r.items()})
@@ -252,13 +295,19 @@ def render(r: dict, timeline: list[dict]) -> str:
             out.append(f"| {k} | {v['cpu_avg_pct']:.1f} | {v['cpu_max_pct']:.1f} | {v['mem_max_mib']:.0f} | {v['samples']} |")
         out.append("")
         out.append("CPU % is relative to one core (100 % = one full core).")
+    ctl = r.get("controller")
+    if ctl:
+        out += ["", f"Controller ({ctl['algorithm']}/{ctl['mode']}, Prometheus 5 s samples): limit min {ctl['limit_min']:.0f}, "
+                f"mean {ctl['limit_mean']:.1f}, max {ctl['limit_max']:.0f}; {ctl['limit_changes_5s']} changes between samples, "
+                f"{ctl['direction_reversals_5s']} direction reversals."]
     out += ["", f"<details><summary>Timeline ({r['timeline_bucket_s']} s buckets, by completion time)</summary>", "",
-            "| t (s) | completed/s | success/s | goodput/s | timeouts/s | 5xx/s | dropped/s | p95 success (ms) |",
-            "|---:|---:|---:|---:|---:|---:|---:|---:|"]
+            "| t (s) | completed/s | success/s | goodput/s | timeouts/s | 5xx/s | dropped/s | p95 success (ms) | limit |",
+            "|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for row in timeline:
+        lim = row.get("limit")
         out.append(f"| {row['t_start_s']} | {row['completed_rps']:.0f} | {row['success_rps']:.0f} | "
                    f"{row['goodput_rps']:.0f} | {row['timeouts_per_s']:.0f} | {row['status_5xx_per_s']:.0f} | "
-                   f"{row['dropped_per_s']:.0f} | {fmt(row['success_p95_ms'], 0)} |")
+                   f"{row['dropped_per_s']:.0f} | {fmt(row['success_p95_ms'], 0)} | {'' if lim is None else f'{lim:.0f}'} |")
     out += ["", "</details>", ""]
     return "\n".join(out)
 

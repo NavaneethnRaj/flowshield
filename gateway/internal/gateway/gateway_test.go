@@ -51,6 +51,8 @@ func startGW(t *testing.T, upstream string, mutate func(*config.Config)) *testGW
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Phase 2 tests assert fixed-limit semantics; adaptive tests override this.
+	cfg.Limits.Concurrency = &config.ConcurrencyConfig{Algorithm: config.AlgorithmFixed}
 	if mutate != nil {
 		mutate(cfg)
 		if err := cfg.Validate(); err != nil {
@@ -90,7 +92,11 @@ func get(t *testing.T, url string) (*http.Response, string) {
 }
 
 func metricsText(t *testing.T, g *testGW) string {
-	_, body := get(t, g.adminURL+"/metrics")
+	req, _ := http.NewRequest(http.MethodGet, g.adminURL+"/metrics", nil)
+	if g.cfg.Admin.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+g.cfg.Admin.Token)
+	}
+	_, body := do(t, req)
 	return body
 }
 
@@ -560,8 +566,13 @@ func TestWebSocketUpgradeWhenEnabled(t *testing.T) {
 	if got != "echo:hello\n" {
 		t.Fatalf("upgraded stream not relayed: %q", got)
 	}
-	if n := g.upstreams[0].Limiter.InFlight(); n != 1 {
-		t.Fatalf("an upgraded connection holds a concurrency permit while open; inflight=%d", n)
+	// Phase 4: an upgraded connection is long-lived: it holds a stream slot,
+	// not an (adaptive) concurrency permit.
+	if n := g.streams.InFlight(); n != 1 {
+		t.Fatalf("an upgraded connection holds a stream slot while open; streams=%d", n)
+	}
+	if n := g.upstreams[0].Limiter.InFlight(); n != 0 {
+		t.Fatalf("an upgraded connection must not hold a concurrency permit; inflight=%d", n)
 	}
 }
 
@@ -631,7 +642,7 @@ func TestFixedConcurrencyLimitRejectsWith503AndRecovers(t *testing.T) {
 		`flowshield_requests_incoming_total{route="default"} 5`,
 		`flowshield_requests_admitted_total{route="default",upstream="default"} 4`,
 		`flowshield_inflight{scope="upstream:default"} 0`,
-		`flowshield_concurrency_limit{algorithm="fixed",scope="upstream:default"} 3`,
+		`flowshield_concurrency_limit{algorithm="fixed",mode="protect",scope="upstream:default"} 3`,
 	} {
 		if !strings.Contains(m, want) {
 			t.Errorf("missing metric %s", want)

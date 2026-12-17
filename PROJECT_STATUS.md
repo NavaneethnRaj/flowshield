@@ -1,13 +1,14 @@
 # Project Status
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-17_
 
 ## Current phase
 
-**Phase 2: Universal reverse proxy and foundational protection, COMPLETE.**
-Waiting for the Phase 3 prompt (adaptive concurrency and capacity discovery).
+**Phase 4: Advanced traffic management and resilience, COMPLETE.**
 
-**Next approved development step:** none. Phase 3 starts only when its prompt is received.
+**Next approved development step:** Phase 5 (control plane and configuration management), from the
+repo-root `phase5` prompt file, per the user's instruction to continue with the next phase file
+after each phase completes.
 
 ## Completed phases
 
@@ -16,6 +17,8 @@ Waiting for the Phase 3 prompt (adaptive concurrency and capacity discovery).
 | 0 — Architecture & engineering foundation | 2026-12-16 | [`docs/phases/phase-0-completion.md`](docs/phases/phase-0-completion.md) |
 | 1 — Docker infrastructure & simulation | 2026-12-16 | [`docs/phases/phase-1-completion.md`](docs/phases/phase-1-completion.md) |
 | 2 — Universal reverse proxy | 2026-12-16 | [`docs/phases/phase-2-completion.md`](docs/phases/phase-2-completion.md) |
+| 3 — Adaptive concurrency & capacity discovery | 2026-12-16 | [`docs/phases/phase-3-completion.md`](docs/phases/phase-3-completion.md) |
+| 4 — Advanced traffic management & resilience | 2026-12-17 | [`docs/phases/phase-4-completion.md`](docs/phases/phase-4-completion.md) |
 
 ## Implemented functionality
 
@@ -31,14 +34,20 @@ Waiting for the Phase 3 prompt (adaptive concurrency and capacity discovery).
   concurrency limits (upstream and route), token-bucket rate limits, size and connection limits,
   429/503 with reasons, security controls, Prometheus telemetry, Docker image and Compose service,
   standalone deployment.
-- Not yet: adaptive limits, queues, control plane, dashboard.
+- Phase 3: adaptive concurrency controllers (fixed, AIMD, gradient default) per upstream/route
+  scope, shared conservative guards, passive capacity estimator, protect/observe modes, decision
+  events (`/controllers`, logs, metrics), `capacity-shift` scenario, adaptive comparison tooling.
+- Phase 4: endpoint-aware classification (methods, hosts, route templates, trusted headers),
+  workload groups, policies, shared budgets with weighted costs, bounded priority queues with
+  aging, a starvation guard and fair share, layered and per-client rate limits, circuit breakers
+  with manual control, explicit request lifecycle, long-lived connection policy.
+- Not yet: control plane, dashboard, retries (deferred), distributed coordination.
 
 ## Pending functionality
 
 | Area | Phase |
 |---|---|
-| Adaptive concurrency and capacity estimation | 3 |
-| Queues, priorities, budgets, rate limiting, circuit breaking, safe retries | 4 |
+| Safe retries (FR-DP-16; not in the Phase 4 prompt) | later phase, to be scheduled |
 | Control plane and configuration management | 5 |
 | Dashboard and observability | 6 |
 | Benchmarks, security hardening, development release | 7 |
@@ -46,13 +55,14 @@ Waiting for the Phase 3 prompt (adaptive concurrency and capacity discovery).
 
 ## Known bugs
 
-None. No executable product code exists.
+None open. Phase 3 limitations (gradient settling point after slowdowns, observe-mode
+recommendation bias, state carry-over) are documented in the Phase 3 report §8.
 
 ## Architectural risks
 
 | Risk | Impact | Mitigation / owner phase |
 |---|---|---|
-| Latency-signal noise destabilises adaptive limits | Oscillation, lower goodput | Windowing, min samples, simulated-time tests (3) |
+| Latency-signal noise destabilises adaptive limits | Oscillation, lower goodput | Windowing, min samples, simulated-time tests (3, done); benchmark reversals 7–22 per run with goodput at capacity. Settling-point variance open |
 | Mixed-cost endpoints under one scope | Limit dominated by slow endpoint | Per-class scopes and weights (2–4) |
 | Go GC tail latency at high RPS | PO-1/PO-8 misses | Allocation discipline, `GOMEMLIMIT`, measurement (2, 7) |
 | Config schema drift between Go and Python validators | Rejected configs, unsafe acceptance | Canonical JSON Schema + shared fixtures (2, 5) |
@@ -69,6 +79,11 @@ None. No executable product code exists.
 - Gateway CPU ≈ 1 core per 1 850 req/s (PO-4 target 5 000): profile in Phase 7.
 - Fixed-limit rejection p99 ≈ 46 ms at 2× load (PO-8 5 ms): cause not isolated.
 - Overhead measured only up to 500 req/s (demo backend ceiling); PO-1 at 2 000 req/s needs a faster upstream.
+- Gradient may settle at 58–72 after a slowdown instead of ≈ 36 (latency target bounds it);
+  needs a faster baseline re-learn (Phase 4/7).
+- No best-limit sweep for PO-6; overload tested at 2×, not 3×; most Phase 3 comparisons n = 1.
+- Phase 4: PO-5 queue-wait bound missed once (p99 326.9 ms vs 260 ms); n = 1 per run; no 1 h soak (PO-3).
+- Scheduler head-of-line blocking inside a workload that mixes scopes (documented).
 - Admin token file is 0644 inside a 0700 directory (development only).
 
 ## Validation status
@@ -84,4 +99,10 @@ None. No executable product code exists.
 | Phase 2 `make test` (gateway `-race` 46 tests, backend 55, config, docs) | Pass |
 | Phase 2 `make test-integration` / `make test-standalone` | 69/69 / 8/8 pass |
 | Phase 2 comparison | `docs/benchmarks/results/2026-12-16T0952Z-phase2-compare/` (+ overhead ×3, rate-limit recheck) |
-| Performance objectives | PO-1 partly verified (500 req/s); PO-3 idle verified; PO-4 not met; PO-8 partly met; others not yet applicable |
+| Phase 3 `make test` (gateway `-race` 72 tests incl. simulation suite, backend 55, config, docs) | Pass |
+| Phase 3 `make test-integration` / `make test-standalone` | 72/72 / 8/8 pass |
+| Phase 3 comparison | `docs/benchmarks/results/2026-12-16T1103Z-phase3-compare/` (+ capacity-shift ×3 repeats) |
+| Phase 4 `make test` (gateway `-race` 118 tests incl. queue/chaos stress, backend 56, config, docs) | Pass |
+| Phase 4 `make test-integration` / `make test-standalone` | 77/77 / 8/8 pass |
+| Phase 4 comparison | `docs/benchmarks/results/2026-12-17T0541Z-phase4-compare/` (priority with and without starvation guard) |
+| Performance objectives | PO-5 partly (5 of 6 queued runs within bound); PO-1 partly verified (500 req/s); PO-2 partly (2×); PO-3 idle verified; PO-4 not met; PO-6 partly; PO-7 verified (n = 1); PO-8 partly (gradient, 2×); others not yet applicable |

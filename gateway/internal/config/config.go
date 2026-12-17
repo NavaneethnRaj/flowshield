@@ -31,6 +31,9 @@ type Config struct {
 	Limits    LimitsConfig     `yaml:"limits" json:"limits"`
 	Upstreams []UpstreamConfig `yaml:"upstreams" json:"upstreams"`
 	Routes    []RouteConfig    `yaml:"routes" json:"routes"`
+	Workloads []WorkloadConfig `yaml:"workloads" json:"workloads,omitempty"`
+	Budgets   []BudgetConfig   `yaml:"budgets" json:"budgets,omitempty"`
+	Policies  []PolicyConfig   `yaml:"policies" json:"policies,omitempty"`
 	Security  SecurityConfig   `yaml:"security" json:"security"`
 	Logging   LoggingConfig    `yaml:"logging" json:"logging"`
 	RequestID RequestIDConfig  `yaml:"request_id" json:"request_id"`
@@ -61,10 +64,22 @@ type AdminConfig struct {
 }
 
 type LimitsConfig struct {
-	// MaxConcurrency is the default per-upstream concurrency limit.
-	MaxConcurrency      int             `yaml:"max_concurrency" json:"max_concurrency"`
-	MaxRequestBodyBytes ByteSize        `yaml:"max_request_body_bytes" json:"max_request_body_bytes"`
-	RateLimit           RateLimitConfig `yaml:"rate_limit" json:"rate_limit"`
+	// MaxConcurrency is the default per-upstream concurrency safety bound
+	// (the fixed limit for algorithm "fixed", max_limit for adaptive algorithms).
+	MaxConcurrency int `yaml:"max_concurrency" json:"max_concurrency"`
+	// Concurrency is the default controller configuration for upstreams that
+	// do not define their own. Unset fields take built-in defaults.
+	Concurrency         *ConcurrencyConfig `yaml:"concurrency" json:"concurrency,omitempty"`
+	MaxRequestBodyBytes ByteSize           `yaml:"max_request_body_bytes" json:"max_request_body_bytes"`
+	RateLimit           RateLimitConfig    `yaml:"rate_limit" json:"rate_limit"`
+	// Phase 4.
+	DefaultWorkload string                `yaml:"default_workload" json:"default_workload,omitempty"`
+	Queue           QueueLimits           `yaml:"queue" json:"queue"`
+	ClientIdentity  string                `yaml:"client_identity" json:"client_identity"` // "ip" or "header:<Name>"
+	MaxClients      int                   `yaml:"max_clients" json:"max_clients"`
+	ClientIdleTTL   time.Duration         `yaml:"client_idle_ttl" json:"client_idle_ttl"`
+	LongLived       LongLivedConfig       `yaml:"long_lived" json:"long_lived"`
+	CircuitBreaker  *CircuitBreakerConfig `yaml:"circuit_breaker" json:"circuit_breaker,omitempty"` // default for every upstream
 }
 
 // RateLimitConfig: token bucket. RPS 0 disables it.
@@ -74,17 +89,21 @@ type RateLimitConfig struct {
 }
 
 type UpstreamConfig struct {
-	Name                  string        `yaml:"name" json:"name"`
-	URL                   string        `yaml:"url" json:"url"`
-	MaxConcurrency        int           `yaml:"max_concurrency" json:"max_concurrency"`
-	PreserveHost          bool          `yaml:"preserve_host" json:"preserve_host"`
-	DialTimeout           time.Duration `yaml:"dial_timeout" json:"dial_timeout"`
-	TLSHandshakeTimeout   time.Duration `yaml:"tls_handshake_timeout" json:"tls_handshake_timeout"`
-	ResponseHeaderTimeout time.Duration `yaml:"response_header_timeout" json:"response_header_timeout"`
-	RequestTimeout        time.Duration `yaml:"request_timeout" json:"request_timeout"`
-	IdleConnTimeout       time.Duration `yaml:"idle_conn_timeout" json:"idle_conn_timeout"`
-	MaxIdleConnsPerHost   int           `yaml:"max_idle_conns_per_host" json:"max_idle_conns_per_host"`
-	TLS                   UpstreamTLS   `yaml:"tls" json:"tls"`
+	Name                  string             `yaml:"name" json:"name"`
+	URL                   string             `yaml:"url" json:"url"`
+	MaxConcurrency        int                `yaml:"max_concurrency" json:"max_concurrency"`
+	Concurrency           *ConcurrencyConfig `yaml:"concurrency" json:"concurrency,omitempty"`
+	PreserveHost          bool               `yaml:"preserve_host" json:"preserve_host"`
+	DialTimeout           time.Duration      `yaml:"dial_timeout" json:"dial_timeout"`
+	TLSHandshakeTimeout   time.Duration      `yaml:"tls_handshake_timeout" json:"tls_handshake_timeout"`
+	ResponseHeaderTimeout time.Duration      `yaml:"response_header_timeout" json:"response_header_timeout"`
+	RequestTimeout        time.Duration      `yaml:"request_timeout" json:"request_timeout"`
+	IdleConnTimeout       time.Duration      `yaml:"idle_conn_timeout" json:"idle_conn_timeout"`
+	MaxIdleConnsPerHost   int                `yaml:"max_idle_conns_per_host" json:"max_idle_conns_per_host"`
+	TLS                   UpstreamTLS        `yaml:"tls" json:"tls"`
+	// Phase 4: application-level rate limit and circuit breaker.
+	RateLimit      *RateLimitConfig      `yaml:"rate_limit" json:"rate_limit,omitempty"`
+	CircuitBreaker *CircuitBreakerConfig `yaml:"circuit_breaker" json:"circuit_breaker,omitempty"`
 }
 
 type UpstreamTLS struct {
@@ -94,13 +113,26 @@ type UpstreamTLS struct {
 }
 
 type RouteConfig struct {
-	Name                string           `yaml:"name" json:"name"`
-	PathPrefix          string           `yaml:"path_prefix" json:"path_prefix"`
-	Methods             []string         `yaml:"methods" json:"methods"`
-	Upstream            string           `yaml:"upstream" json:"upstream"`
-	MaxConcurrency      int              `yaml:"max_concurrency" json:"max_concurrency"`
-	RateLimit           *RateLimitConfig `yaml:"rate_limit" json:"rate_limit"`
-	MaxRequestBodyBytes ByteSize         `yaml:"max_request_body_bytes" json:"max_request_body_bytes"`
+	Name       string `yaml:"name" json:"name"`
+	PathPrefix string `yaml:"path_prefix" json:"path_prefix,omitempty"`
+	// Path is a route template ("/api/events/{id}", "/files/{*}"); exclusive with PathPrefix.
+	Path string `yaml:"path" json:"path,omitempty"`
+	// Hosts restricts the route to these Host values (case-insensitive, port ignored).
+	Hosts []string `yaml:"hosts" json:"hosts,omitempty"`
+	// Headers: every listed header must equal the value (explicit configuration only).
+	Headers map[string]string `yaml:"headers" json:"headers,omitempty"`
+	// HeaderSource: "trusted_proxy" (default) matches header conditions only on
+	// requests whose immediate peer is a trusted proxy, so clients cannot pick
+	// their own workload by sending a header; "any" matches every request.
+	HeaderSource string `yaml:"header_source" json:"header_source,omitempty"`
+	// Workload group of the route (default: limits.default_workload).
+	Workload            string             `yaml:"workload" json:"workload,omitempty"`
+	Methods             []string           `yaml:"methods" json:"methods"`
+	Upstream            string             `yaml:"upstream" json:"upstream"`
+	MaxConcurrency      int                `yaml:"max_concurrency" json:"max_concurrency"`
+	Concurrency         *ConcurrencyConfig `yaml:"concurrency" json:"concurrency,omitempty"` // optional per-route controller
+	RateLimit           *RateLimitConfig   `yaml:"rate_limit" json:"rate_limit"`
+	MaxRequestBodyBytes ByteSize           `yaml:"max_request_body_bytes" json:"max_request_body_bytes"`
 }
 
 type SecurityConfig struct {
@@ -186,6 +218,11 @@ func Default() Config {
 		Limits: LimitsConfig{
 			MaxConcurrency:      256,
 			MaxRequestBodyBytes: 10 << 20,
+			Queue:               QueueLimits{MaxTotal: 10_000, AgingInterval: 100 * time.Millisecond, StarvationGuard: 10},
+			ClientIdentity:      ClientIdentityIP,
+			MaxClients:          100_000,
+			ClientIdleTTL:       5 * time.Minute,
+			LongLived:           LongLivedConfig{MaxStreams: 1_000, MaxDuration: time.Hour},
 		},
 		Security: SecurityConfig{},
 		Logging: LoggingConfig{
@@ -202,11 +239,9 @@ func Default() Config {
 	}
 }
 
-// UpstreamDefaults fills unset per-upstream values.
-func upstreamDefaults(u *UpstreamConfig, maxConcurrency int) {
-	if u.MaxConcurrency == 0 {
-		u.MaxConcurrency = maxConcurrency
-	}
+// upstreamDefaults fills unset per-upstream values. max_concurrency is left
+// as configured; 0 means "inherit limits.max_concurrency" (see UpstreamConcurrency).
+func upstreamDefaults(u *UpstreamConfig) {
 	if u.DialTimeout == 0 {
 		u.DialTimeout = 5 * time.Second
 	}

@@ -46,3 +46,6 @@ dist/
 
 # Benchmark raw per-request samples (large; regenerate with make benchmark)
 docs/benchmarks/results/**/k6.csv.gz
+
+# Phase prompt files (local, not part of the project)
+/phase[0-9]*

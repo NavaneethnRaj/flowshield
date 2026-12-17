@@ -32,7 +32,7 @@ without `.env` because the secrets have no defaults. Create it with `scripts/ini
 
 | URL (host) | Service | Credentials |
 |---|---|---|
-| <http://127.0.0.1:8080> | **FlowShield gateway** → demo backend (limit `GATEWAY_MAX_CONCURRENCY`, default 16) | none |
+| <http://127.0.0.1:8080> | **FlowShield gateway** → demo backend (adaptive gradient limit, bounds 2..256; see `GATEWAY_CONCURRENCY_*` in `.env`) | none |
 | <http://127.0.0.1:3001> | Grafana, dashboard **FlowShield › Demo backend (baseline)** | `admin` / `GRAFANA_ADMIN_PASSWORD` from `.env` |
 | <http://127.0.0.1:9090> | Prometheus | none (bound to localhost) |
 
@@ -54,6 +54,9 @@ make dev                        # back to simulated DB mode (postgres keeps runn
 | `make test` | Gateway `gofmt`/`go vet`/`go test -race`, demo backend tests and ruff, compose validation, docs check |
 | `make test-gateway` / `make bench-gateway` | Gateway race tests only / in-process overhead microbenchmarks |
 | `make test-standalone` | Builds the gateway image and verifies the documented standalone `docker run` |
+| `make compare-adaptive` | Phase 3 comparison (7 configurations × overload, degradation, recovery, capacity-shift) |
+| `make compare-traffic` | Phase 4 comparison (gradient, gradient + queue, priority workloads × priority, burst, overload) |
+| `GATEWAY_CONFIG_FILE=/etc/flowshield/bench/phase4-workloads.yaml make dev` | Run the dev gateway with a YAML config from `./configs` (mounted read-only) |
 | `make compare` | Phase 2 comparison (direct / unrestricted proxy / fixed concurrency / rate limit) → `docs/benchmarks/results/<ts>-phase2-compare/COMPARISON.md` |
 | `make test-integration` | Starts the stack and runs `scripts/smoke-test.sh` (gateway, backend, hardening, fault injection, Prometheus, Grafana, k6 script validation, graceful shutdown, PostgreSQL profile). `SMOKE_DB=0` skips PostgreSQL |
 | `make check` | `make test` + Mermaid diagram rendering |
@@ -129,6 +132,11 @@ Close other heavy workloads on the host while benchmarking, and keep the default
 - Never commit `.env` files or secrets.
 
 ## 7. Debugging
+
+- Controller decisions: `docker compose exec prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=flowshield_concurrency_limit'`,
+  gateway logs (`"msg":"concurrency limit changed"` with reason and signal values), or the admin
+  endpoint `/controllers`. For example:
+  `docker run --rm --network flowshield_observability curlimages/curl:8.11.1 -s -H "Authorization: Bearer $(cat secrets/gateway_admin_token)" http://gateway:8081/controllers`
 
 - `make logs SERVICE=demo-backend`: JSON logs. The access log is disabled on purpose
   (Prometheus metrics cover traffic). Fault changes are logged at `warning`.

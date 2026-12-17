@@ -57,6 +57,31 @@ var envSetters = map[string]func(c *Config, v string) error{
 	}),
 	"FLOWSHIELD_PRESERVE_HOST":   boolSetter(func(c *Config) *bool { return &defaultUpstream(c).PreserveHost }),
 	"FLOWSHIELD_MAX_CONCURRENCY": intSetter(func(c *Config) *int { return &c.Limits.MaxConcurrency }),
+	// Default controller for upstreams without their own `concurrency` block.
+	"FLOWSHIELD_CONCURRENCY_ALGORITHM": func(c *Config, v string) error { globalCC(c).Algorithm = v; return nil },
+	"FLOWSHIELD_CONCURRENCY_MODE":      func(c *Config, v string) error { globalCC(c).Mode = v; return nil },
+	"FLOWSHIELD_INITIAL_CONCURRENCY":   intSetter(func(c *Config) *int { return &globalCC(c).InitialLimit }),
+	"FLOWSHIELD_MIN_CONCURRENCY":       intSetter(func(c *Config) *int { return &globalCC(c).MinLimit }),
+	"FLOWSHIELD_LATENCY_TARGET":        durationSetter(func(c *Config) *time.Duration { return &globalCC(c).LatencyTarget }),
+	// Phase 4: the default workload's admission and queue, per-client limits, circuit breaker.
+	"FLOWSHIELD_ADMISSION":        func(c *Config, v string) error { defaultWorkload(c).Admission = v; return nil },
+	"FLOWSHIELD_QUEUE_MAX_LENGTH": intSetter(func(c *Config) *int { return &defaultQueueCfg(c).MaxLength }),
+	"FLOWSHIELD_QUEUE_MAX_WAIT":   durationSetter(func(c *Config) *time.Duration { return &defaultQueueCfg(c).MaxWait }),
+	"FLOWSHIELD_CLIENT_RATE_LIMIT_RPS": func(c *Config, v string) error {
+		f, err := strconv.ParseFloat(v, 64)
+		clientRL(c).RPS = f
+		return err
+	},
+	"FLOWSHIELD_CLIENT_RATE_LIMIT_BURST": intSetter(func(c *Config) *int { return &clientRL(c).Burst }),
+	"FLOWSHIELD_CLIENT_IDENTITY":         func(c *Config, v string) error { c.Limits.ClientIdentity = v; return nil },
+	"FLOWSHIELD_CIRCUIT_BREAKER": func(c *Config, v string) error {
+		b, err := strconv.ParseBool(v)
+		if c.Limits.CircuitBreaker == nil {
+			c.Limits.CircuitBreaker = &CircuitBreakerConfig{}
+		}
+		c.Limits.CircuitBreaker.Enabled = &b
+		return err
+	},
 	"FLOWSHIELD_MAX_CONNECTIONS": intSetter(func(c *Config) *int { return &c.Server.MaxConnections }),
 	"FLOWSHIELD_MAX_REQUEST_BODY_BYTES": func(c *Config, v string) error {
 		b, err := ParseByteSize(v)
@@ -103,6 +128,41 @@ func SupportedEnv() []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+func globalCC(c *Config) *ConcurrencyConfig {
+	if c.Limits.Concurrency == nil {
+		c.Limits.Concurrency = &ConcurrencyConfig{}
+	}
+	return c.Limits.Concurrency
+}
+
+// defaultWorkload returns the configured default workload, creating it.
+func defaultWorkload(c *Config) *WorkloadConfig {
+	name := c.DefaultWorkloadName()
+	for i := range c.Workloads {
+		if c.Workloads[i].Name == name {
+			return &c.Workloads[i]
+		}
+	}
+	c.Workloads = append(c.Workloads, WorkloadConfig{Name: name})
+	return &c.Workloads[len(c.Workloads)-1]
+}
+
+func defaultQueueCfg(c *Config) *QueueConfig {
+	w := defaultWorkload(c)
+	if w.Queue == nil {
+		w.Queue = &QueueConfig{}
+	}
+	return w.Queue
+}
+
+func clientRL(c *Config) *RateLimitConfig {
+	w := defaultWorkload(c)
+	if w.ClientRateLimit == nil {
+		w.ClientRateLimit = &RateLimitConfig{}
+	}
+	return w.ClientRateLimit
 }
 
 func defaultUpstream(c *Config) *UpstreamConfig {
@@ -201,7 +261,7 @@ func Load(environ []string) (*Config, error) {
 		cfg.Admin.Token = strings.TrimSpace(string(b))
 	}
 	for i := range cfg.Upstreams {
-		upstreamDefaults(&cfg.Upstreams[i], cfg.Limits.MaxConcurrency)
+		upstreamDefaults(&cfg.Upstreams[i])
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err

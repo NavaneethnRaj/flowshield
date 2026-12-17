@@ -6,6 +6,69 @@ and the project will use [Semantic Versioning](https://semver.org/) from its fir
 
 ## [Unreleased]
 
+### Added — Phase 4: Advanced traffic management (2026-12-17)
+
+- Classification by method, host (incl. `*.` wildcards), path prefix or route template
+  (`/api/events/{id}`, `/files/{*}`), and header values (believed only from trusted proxies by
+  default). Most-specific-route ranking. Configurable default workload. Metric labels stay bounded.
+- Workload groups, named policies and shared-resource budgets with weighted costs. Hierarchical
+  all-or-nothing admission (route → workload → budgets → application) with rollback; each scope
+  fixed or adaptive.
+- `internal/queue`: one scheduler with per-workload bounded queues (FIFO/LIFO), global cap,
+  max wait, deadlines, cancellation safety (never forwarded twice), strict priority with aging,
+  weighted fair share, a starvation guard (every 10th grant to the longest waiter; added after the
+  priority benchmark showed aging alone let batch starve), rejection of waiters when a circuit opens
+  and on shutdown.
+- Rate limits at gateway, application, route and workload level, with token refunds; per-client
+  limits (IP, IPv6 /64, or trusted-proxy header) in a bounded, expiring table.
+- `internal/circuit`: per-upstream circuit breakers (closed/open/half-open, min samples, failure
+  ratio, recovery interval, bounded trials); `GET /circuits`, `POST /circuits/{upstream}/reset|open`.
+- Explicit request lifecycle with checked transitions and `flowshield_requests_terminal_total`.
+- Long-lived connections (WebSocket, `long_lived` workloads): stream slots, `max_duration`,
+  excluded from controller samples.
+- Admin `GET /queues`; status shows workloads, budgets and streams. New reasons: `queue_full`,
+  `queue_timeout`, `deadline_exceeded`, `circuit_open`, `client_rate_limited`, `stream_limit`.
+- Demo backend `/api/stream` (bounded SSE). k6 `priority` and `burst` scenarios;
+  `make compare-traffic`; Compose mounts `./configs` read-only and passes `GATEWAY_CONFIG_FILE`,
+  `GATEWAY_ADMISSION`, `GATEWAY_QUEUE_*`, `GATEWAY_CIRCUIT_BREAKER`.
+- Docs: `12-traffic-management.md`, ADR-0015, ADR-0016, threat model §4a. Benchmarks:
+  `docs/benchmarks/results/2026-12-17T0541Z-phase4-compare/`; report `docs/phases/phase-4-completion.md`.
+
+### Changed — Phase 4
+
+- **Circuit breakers are enabled by default** (`FLOWSHIELD_CIRCUIT_BREAKER=false` disables).
+- **WebSocket connections hold a stream slot** (`limits.long_lived.max_streams`) instead of an
+  upstream concurrency permit.
+- Routes may use `path` (template) instead of `path_prefix`; Phase 2/3 configurations are unchanged otherwise.
+
+### Added — Phase 3: Adaptive concurrency and capacity discovery (2026-12-16)
+
+- `gateway/internal/control`: per-scope concurrency controllers with three algorithms (fixed, AIMD,
+  gradient), shared guards (failure ratio, absolute latency target, insufficient samples, cooldown),
+  passive capacity estimation (safe concurrency, peak goodput, Little's-law concurrency, kind, confidence,
+  freshness), observe and protect modes, staleness hold and idle reset, reconfiguration, and decision events
+  with reasons and signal values.
+- Adjustable atomic limits in `admission.Limiter`. Controllers for every upstream and for routes with their
+  own scope. Rejections are fed as demand evidence; upstream RTT is measured from dispatch.
+- Configuration: `limits.concurrency`, `upstreams[].concurrency`, `routes[].concurrency`, and
+  `FLOWSHIELD_CONCURRENCY_ALGORITHM/MODE`, `FLOWSHIELD_INITIAL/MIN_CONCURRENCY`, `FLOWSHIELD_LATENCY_TARGET`.
+- Telemetry: recommended and enforced limits, bounds, state, limit changes and decisions by reason, capacity
+  estimate and confidence, sample age, window latency and baseline, oscillation; `GET :8081/controllers`.
+- Deterministic discrete-event simulation tests, a property test, and adaptive gateway integration tests.
+- k6 `capacity-shift` scenario; benchmark capture of controller series from Prometheus; `make compare-adaptive`.
+- Docs: `docs/architecture/11-adaptive-concurrency.md`, ADR-0014, threat T-17.
+
+### Changed
+
+- **Default concurrency control is now adaptive (gradient, initial 8, bounds 2..256).** Set
+  `FLOWSHIELD_CONCURRENCY_ALGORITHM=fixed` for the Phase 2 behaviour. `max_concurrency` is now the
+  safety bound (`max_limit`).
+- `flowshield_concurrency_limit` gained a `mode` label.
+- Smoke test checks `/controllers` and the `flowshield_concurrency_limit` metric. Comparison report title is phase-neutral.
+
+Benchmarks: `docs/benchmarks/results/2026-12-16T1103Z-phase3-{compare,repeat}/`; summary in
+`docs/phases/phase-3-completion.md`.
+
 ### Added — Phase 2: Universal reverse proxy (2026-12-16)
 
 - `gateway/`: Go reverse proxy (`flowshield-gateway`) with HTTP/HTTPS upstreams, streaming,

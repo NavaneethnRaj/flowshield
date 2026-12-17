@@ -50,6 +50,17 @@ func (b *TokenBucket) Allow() (bool, time.Duration) {
 	return false, wait
 }
 
+// Refund returns one token taken by Allow (when a later admission stage
+// rejected the request, so the token was not used). Never exceeds burst.
+func (b *TokenBucket) Refund() {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	b.tokens = math.Min(b.burst, b.tokens+1)
+	b.mu.Unlock()
+}
+
 // Tokens returns the current token count (for status endpoints).
 func (b *TokenBucket) Tokens() float64 {
 	if b == nil {

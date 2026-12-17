@@ -16,6 +16,9 @@ import (
 	"time"
 
 	"flowshield/gateway/internal/admission"
+	"flowshield/gateway/internal/circuit"
+	"flowshield/gateway/internal/control"
+	"flowshield/gateway/internal/queue"
 	"flowshield/gateway/internal/telemetry"
 )
 
@@ -34,6 +37,17 @@ type reqState struct {
 	errKind UpstreamErrorKind
 	errCode int
 	outcome string
+	// controlled scopes held and their in-flight counts at admission
+	scopes    []scopeSample
+	stage     stage
+	longLived bool
+	breaker   *circuit.Breaker // set while a breaker ticket is outstanding
+	ticket    circuit.Ticket
+}
+
+type scopeSample struct {
+	c        *control.Controller
+	inflight int64
 }
 
 func stateFrom(ctx context.Context) *reqState {
@@ -109,7 +123,7 @@ func (g *Gateway) newReverseProxy(u *Upstream) *httputil.ReverseProxy {
 				pr.Out.Header.Set(g.cfg.RequestID.Header, st.requestID)
 			}
 		},
-		Transport:     instrumentedTransport{base: u.transport},
+		Transport:     instrumentedTransport{base: u.transport, g: g},
 		BufferPool:    g.buffers,
 		FlushInterval: -1, // stream: flush every write (SSE, chunked, long polling)
 		ErrorLog:      slog.NewLogLogger(g.log.Handler(), slog.LevelDebug),
@@ -134,6 +148,7 @@ func (g *Gateway) proxyError(w http.ResponseWriter, r *http.Request, err error) 
 		st.outcome = telemetry.OutcomeRejected
 		st.errCode = writeRejection(w, ReasonBodyTooLarge, 0, st.requestID)
 		g.metrics.Rejections.WithLabelValues(st.route.Name, string(ReasonBodyTooLarge)).Inc()
+		g.metrics.WorkloadRejections.WithLabelValues(st.route.Workload.Name, string(ReasonBodyTooLarge)).Inc()
 		return
 	case errors.Is(err, context.Canceled) && r.Context().Err() != nil && !errors.Is(context.Cause(r.Context()), errRequestTimeout):
 		st.outcome = telemetry.OutcomeClientCancelled
@@ -146,6 +161,7 @@ func (g *Gateway) proxyError(w http.ResponseWriter, r *http.Request, err error) 
 		st.outcome = telemetry.OutcomeRejected
 		st.errCode = writeRejection(w, ReasonInvalidRequest, 0, st.requestID)
 		g.metrics.Rejections.WithLabelValues(st.route.Name, string(ReasonInvalidRequest)).Inc()
+		g.metrics.WorkloadRejections.WithLabelValues(st.route.Workload.Name, string(ReasonInvalidRequest)).Inc()
 		return
 	}
 	kind := classifyTransportError(err, r.Context())
@@ -183,7 +199,10 @@ func classifyTransportError(err error, ctx context.Context) UpstreamErrorKind {
 	return KindProtocol
 }
 
-// ServeHTTP is the request pipeline (docs/architecture/03-data-plane.md §2).
+// ServeHTTP is the request pipeline (docs/architecture/03-data-plane.md §2,
+// 12-traffic-management.md): validate → classify → body limit → circuit →
+// rate limits → concurrency (route → workload → budgets → application, with
+// bounded queueing) → proxy.
 func (g *Gateway) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	st := &reqState{start: time.Now()}
 	w := &statusWriter{ResponseWriter: rw}
@@ -197,7 +216,10 @@ func (g *Gateway) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	// as well would duplicate it, because the proxy adds upstream headers.
 
 	st.route = g.classifier.classify(r)
+	g.to(st, stClassified)
 	route := st.route
+	wl := route.Workload
+	up := route.Upstream
 	g.metrics.Incoming.WithLabelValues(route.Name).Inc()
 
 	if reason := g.validate(r); reason != "" {
@@ -215,45 +237,148 @@ func (g *Gateway) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		r.Body = &limitedBody{rc: r.Body, remaining: route.MaxBody, st: st}
 	}
 
-	// Rate limits run before concurrency admission, so that rate-limited
-	// traffic never occupies a concurrency slot.
-	for _, b := range []*admission.TokenBucket{route.Bucket, g.globalBucket} {
+	// Circuit breaker first: a request that will fail fast must not consume
+	// rate-limit tokens or a queue slot.
+	if up.Breaker != nil {
+		t, ok, retry := up.Breaker.Allow()
+		if !ok {
+			g.reject(w, r, st, ReasonCircuitOpen, retry)
+			return
+		}
+		st.ticket, st.breaker = t, up.Breaker
+	}
+
+	// Rate limits (global → application → route → workload → client) before
+	// concurrency, so rate-limited traffic never occupies a slot or a queue
+	// position. Tokens taken by earlier buckets are refunded when a later one
+	// rejects, so one bucket's rejections do not drain another's budget.
+	buckets := [4]*admission.TokenBucket{g.globalBucket, up.Bucket, route.Bucket, wl.Bucket}
+	for i, b := range buckets {
 		if ok, wait := b.Allow(); !ok {
+			for j := 0; j < i; j++ {
+				buckets[j].Refund()
+			}
 			g.reject(w, r, st, ReasonRateLimited, wait)
 			return
 		}
 	}
-
-	permit, full := admission.AcquireAll(route.Limiter, route.Upstream.Limiter)
-	if full != nil {
-		g.reject(w, r, st, ReasonConcurrencyLimit, time.Second)
-		return
+	if wl.Clients != nil {
+		if ok, wait := wl.Clients.Allow(g.clientKey(r)); !ok {
+			for _, b := range buckets {
+				b.Refund()
+			}
+			g.reject(w, r, st, ReasonClientRateLimited, wait)
+			return
+		}
 	}
-	g.metrics.Admitted.WithLabelValues(route.Name, route.Upstream.Name).Inc()
 
-	ctx, cancel := context.WithTimeoutCause(context.WithValue(r.Context(), ctxKey{}, st),
-		route.Upstream.RequestTimeout, errRequestTimeout)
+	// Request deadline: queue wait and upstream time together.
+	timeout := up.RequestTimeout
+	st.longLived = wl.LongLived || r.Header.Get("Upgrade") != ""
+	if st.longLived {
+		timeout = wl.MaxStream
+	} else if wl.Deadline > 0 && wl.Deadline < timeout {
+		timeout = wl.Deadline
+	}
+	ctx, cancel := context.WithTimeoutCause(context.WithValue(r.Context(), ctxKey{}, st), timeout, errRequestTimeout)
+	defer cancel()
+
+	var permit *admission.Permit
+	if st.longLived {
+		// Long-lived connections hold a stream slot, not a concurrency
+		// permit: they would pin adaptive limits and distort latency samples.
+		streams := wl.Streams
+		if streams == nil {
+			streams = g.streams
+		}
+		p, _ := admission.AcquireAll(streams)
+		if p == nil {
+			g.reject(w, r, st, ReasonStreamLimit, time.Second)
+			return
+		}
+		permit = p
+	} else {
+		p, full, queued, err := g.sched.Admit(ctx, wl.Queue, claims(route), up)
+		if queued {
+			g.to(st, stQueued)
+		}
+		if err != nil {
+			g.admitFailed(w, r, st, err, full)
+			return
+		}
+		permit = p
+		g.sampleScopes(st, route)
+	}
+	g.to(st, stAdmitted)
+	g.metrics.Admitted.WithLabelValues(route.Name, up.Name).Inc()
+
 	defer func() {
 		// Runs on completion, cancellation, upstream failure and on the
 		// http.ErrAbortHandler panic the reverse proxy raises when a response
-		// body copy fails mid-stream. The permit is always released.
+		// body copy fails mid-stream. The permit is always released, and the
+		// breaker always learns the outcome of the request it admitted.
 		cancel()
-		permit.Release()
-		if p := recover(); p != nil {
-			if st.outcome == "" {
-				if r.Context().Err() != nil {
-					st.outcome, st.errCode = telemetry.OutcomeClientCancelled, 499
-				} else {
-					st.outcome, st.errKind = telemetry.OutcomeUpstreamError, KindAborted
-					g.metrics.UpstreamErrors.WithLabelValues(route.Upstream.Name, string(KindAborted)).Inc()
-				}
+		p := recover()
+		if p != nil && st.outcome == "" {
+			if r.Context().Err() != nil {
+				st.outcome, st.errCode = telemetry.OutcomeClientCancelled, 499
+			} else {
+				st.outcome, st.errKind = telemetry.OutcomeUpstreamError, KindAborted
+				g.metrics.UpstreamErrors.WithLabelValues(up.Name, string(KindAborted)).Inc()
 			}
-			g.finish(r, st, w.status)
+		}
+		permit.Release()
+		g.finish(r, st, w.status)
+		if p != nil {
 			panic(p)
 		}
-		g.finish(r, st, w.status)
 	}()
-	route.Upstream.proxy.ServeHTTP(w, r.WithContext(ctx))
+	up.proxy.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// admitFailed answers a request that could not be admitted.
+func (g *Gateway) admitFailed(w *statusWriter, r *http.Request, st *reqState, err error, full *admission.Limiter) {
+	switch {
+	case errors.Is(err, queue.ErrNoWait):
+		// Demand evidence for the scope that was full; never an upstream signal.
+		if c := g.byLimiter[full]; c != nil {
+			c.OnReject()
+		}
+		g.reject(w, r, st, ReasonConcurrencyLimit, time.Second)
+	case errors.Is(err, queue.ErrQueueFull):
+		g.reject(w, r, st, ReasonQueueFull, time.Second)
+	case errors.Is(err, queue.ErrQueueTimeout):
+		g.reject(w, r, st, ReasonQueueTimeout, time.Second)
+	case errors.Is(err, errCircuitOpen):
+		g.reject(w, r, st, ReasonCircuitOpen, time.Second)
+	case errors.Is(err, errShuttingDown):
+		g.reject(w, r, st, ReasonShuttingDown, 0)
+	case r.Context().Err() != nil: // client went away while waiting: nothing to send
+		g.cancelled(r, st)
+	default: // the request deadline expired while waiting
+		g.reject(w, r, st, ReasonDeadlineExceeded, time.Second)
+	}
+}
+
+var (
+	errCircuitOpen  = errors.New("circuit open")
+	errShuttingDown = errors.New("shutting down")
+)
+
+// sampleScopes records, at admission, which controlled scopes the request
+// holds and their in-flight counts (the controller samples' load context).
+func (g *Gateway) sampleScopes(st *reqState, rt *Route) {
+	add := func(l *admission.Limiter, c *control.Controller) {
+		if c != nil {
+			st.scopes = append(st.scopes, scopeSample{c: c, inflight: l.InFlight()})
+		}
+	}
+	add(rt.Limiter, rt.Controller)
+	add(rt.Workload.Limiter, rt.Workload.Controller)
+	for _, b := range rt.Workload.Budgets {
+		add(b.B.Limiter, b.B.Controller)
+	}
+	add(rt.Upstream.Limiter, rt.Upstream.Controller)
 }
 
 // validate enforces protocol and anti-proxy rules. Returns "" when the request is acceptable.
@@ -295,15 +420,42 @@ func (g *Gateway) reject(w *statusWriter, r *http.Request, st *reqState, reason 
 	w.Header().Set(g.cfg.RequestID.Header, st.requestID)
 	code := writeRejection(w, reason, retryAfter, st.requestID)
 	st.outcome = telemetry.OutcomeRejected
+	g.releaseTicket(st)
+	switch reason {
+	case ReasonQueueTimeout, ReasonDeadlineExceeded:
+		g.to(st, stTimedOut)
+	default:
+		g.to(st, stRejected)
+	}
 	g.metrics.Rejections.WithLabelValues(st.route.Name, string(reason)).Inc()
+	g.metrics.WorkloadRejections.WithLabelValues(st.route.Workload.Name, string(reason)).Inc()
 	g.metrics.Completed.WithLabelValues(st.route.Name, telemetry.OutcomeRejected, telemetry.CodeClass(code)).Inc()
 	g.metrics.Duration.WithLabelValues(st.route.Name, telemetry.OutcomeRejected).Observe(time.Since(st.start).Seconds())
 	if g.rejectLog.allow() {
 		g.log.LogAttrs(r.Context(), slog.LevelWarn, "request rejected",
 			slog.String("request_id", st.requestID), slog.String("route", st.route.Name),
+			slog.String("workload", st.route.Workload.Name),
 			slog.String("reason", string(reason)), slog.Int("status", code),
 			slog.String("method", r.Method), slog.String("path", r.URL.Path),
 			slog.String("client_ip", g.trust.clientIP(r).String()))
+	}
+}
+
+// cancelled ends a request whose client left before admission (no response).
+func (g *Gateway) cancelled(r *http.Request, st *reqState) {
+	st.outcome = telemetry.OutcomeClientCancelled
+	g.releaseTicket(st)
+	g.to(st, stCancelled)
+	g.metrics.Completed.WithLabelValues(st.route.Name, telemetry.OutcomeClientCancelled, "499").Inc()
+	g.metrics.Duration.WithLabelValues(st.route.Name, telemetry.OutcomeClientCancelled).Observe(time.Since(st.start).Seconds())
+}
+
+// releaseTicket gives back a breaker ticket that was not used to forward the
+// request (a half-open trial slot must never be lost to a local rejection).
+func (g *Gateway) releaseTicket(st *reqState) {
+	if st.breaker != nil {
+		st.breaker.Record(st.ticket, circuit.Ignore)
+		st.breaker = nil
 	}
 }
 
@@ -323,6 +475,22 @@ func (g *Gateway) finish(r *http.Request, st *reqState, status int) {
 		status = st.errCode
 	}
 	end := time.Now()
+	g.recordBreaker(st, status)
+	switch {
+	case st.outcome == telemetry.OutcomeSuccess || st.outcome == telemetry.OutcomeUpstream5xx:
+		g.to(st, stCompleted)
+	case st.outcome == telemetry.OutcomeClientCancelled:
+		g.to(st, stCancelled)
+	case st.outcome == telemetry.OutcomeRejected:
+		g.to(st, stRejected)
+	case st.errKind == KindTimeout:
+		g.to(st, stTimedOut)
+	default:
+		g.to(st, stFailed)
+	}
+	if !st.longLived {
+		g.feedControllers(st, end)
+	}
 	g.metrics.Completed.WithLabelValues(route.Name, st.outcome, telemetry.CodeClass(status)).Inc()
 	g.metrics.Duration.WithLabelValues(route.Name, st.outcome).Observe(end.Sub(st.start).Seconds())
 	if !st.dispatched.IsZero() {
@@ -337,7 +505,8 @@ func (g *Gateway) finish(r *http.Request, st *reqState, status int) {
 	attrs := []slog.Attr{
 		slog.String("request_id", st.requestID), slog.String("method", r.Method),
 		slog.String("path", r.URL.Path), slog.String("query", g.redactor.Query(r.URL.RawQuery)),
-		slog.String("route", route.Name), slog.String("upstream", route.Upstream.Name),
+		slog.String("route", route.Name), slog.String("workload", route.Workload.Name),
+		slog.String("upstream", route.Upstream.Name), slog.String("state", st.stage.String()),
 		slog.Int("status", status), slog.String("outcome", st.outcome),
 		slog.Float64("duration_ms", float64(end.Sub(st.start).Microseconds())/1000),
 		slog.String("client_ip", g.trust.clientIP(r).String()),
@@ -352,6 +521,59 @@ func (g *Gateway) finish(r *http.Request, st *reqState, status int) {
 		attrs = append(attrs, slog.Any("headers", g.redactor.Headers(r.Header)))
 	}
 	g.log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
+}
+
+// feedControllers turns a forwarded request's outcome into controller samples.
+// Latency is measured from dispatch to upstream response headers, so gateway
+// time (and any future gateway queueing) is excluded. Gateway rejections
+// never reach here; post-admission client errors are ignored.
+func (g *Gateway) feedControllers(st *reqState, end time.Time) {
+	s := control.Sample{Outcome: control.Ignored}
+	switch st.outcome {
+	case telemetry.OutcomeSuccess:
+		s.Outcome = control.Success
+	case telemetry.OutcomeUpstream5xx:
+		s.Outcome = control.UpstreamError
+	case telemetry.OutcomeUpstreamError:
+		s.Outcome = control.UpstreamError
+		if st.errKind == KindTimeout {
+			s.Outcome = control.Timeout
+		}
+	}
+	switch {
+	case !st.dispatched.IsZero() && !st.upstreamHeaders.IsZero():
+		s.RTT = st.upstreamHeaders.Sub(st.dispatched)
+	case !st.dispatched.IsZero():
+		s.RTT = end.Sub(st.dispatched)
+	}
+	for _, sc := range st.scopes {
+		s.InFlight = sc.inflight
+		sc.c.Record(s)
+	}
+}
+
+// recordBreaker reports a forwarded request's outcome to the upstream's
+// breaker. Only upstream failures count; the gateway's own rejections and
+// client cancellations are not evidence about the upstream.
+func (g *Gateway) recordBreaker(st *reqState, status int) {
+	b := st.breaker
+	if b == nil {
+		return
+	}
+	st.breaker = nil
+	o := circuit.Ignore
+	switch st.outcome {
+	case telemetry.OutcomeSuccess:
+		o = circuit.Success
+	case telemetry.OutcomeUpstream5xx:
+		o = circuit.Success
+		if st.route.Upstream.failStatus[status] {
+			o = circuit.Failure
+		}
+	case telemetry.OutcomeUpstreamError:
+		o = circuit.Failure
+	}
+	b.Record(st.ticket, o)
 }
 
 // logLimiter caps rejection log lines per second (a flood of rejections must

@@ -160,7 +160,8 @@ flowchart TB
 A request must acquire a slot at every level on its path (class → budget →
 upstream). Slots are acquired in that fixed order and released in reverse, which
 rules out lock-ordering deadlocks. Phase 2 implements only the upstream level and an optional
-per-class fixed limit. Shared budgets arrive in Phase 4.
+per-class fixed limit. Phase 4 implements the full hierarchy (route → workload → shared budgets →
+upstream) with weighted costs; see [12 — Traffic management](12-traffic-management.md).
 
 **Cost weighting:** a class MAY have a `weight > 1`, so one request uses
 `weight` units of the parent budget. Phase 3 may estimate per-class costs from

@@ -1,0 +1,21 @@
+# Phase 4 benchmark configuration (mounted read-only at /etc/flowshield/bench/).
+# Two workload groups chosen by the X-Workload header. header_source: any is
+# used ONLY because k6 talks to the gateway directly in the benchmark; in a
+# real deployment the header must come from a trusted proxy (the default).
+limits:
+  queue: {max_total: 2000}
+policies:
+  - name: interactive
+    admission: queue
+    priority: high
+    queue: {max_length: 256, max_wait: 250ms}
+  - name: batch
+    admission: queue
+    priority: low
+    queue: {max_length: 256, max_wait: 250ms}
+workloads:
+  - {name: interactive, policy: interactive}
+  - {name: batch, policy: batch}
+routes:
+  - {name: interactive, path_prefix: /, headers: {X-Workload: interactive}, header_source: any, workload: interactive}
+  - {name: batch, path_prefix: /, headers: {X-Workload: batch}, header_source: any, workload: batch}

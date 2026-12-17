@@ -1,0 +1,182 @@
+{
+ "scenario": "capacity-shift",
+ "description": "Capacity shift under constant 1.5\u00d7 load: 4 workers (0\u201350 s), full (50\u2013110 s), slowdown \u00d72.5 (110\u2013170 s), full (170\u2013220 s).",
+ "schedule": "constant 480 req/s for 220s; workers\u00d70.25 t=0\u201350s; latency\u00d72.5 t=110\u2013170s",
+ "config": {
+  "baseUrl": "http://gateway:8080",
+  "adminUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "duration_s": 222.00190989,
+ "offered_iterations": 105602.0,
+ "offered_rps": 475.6805923531237,
+ "generated_rps": 475.6715834216195,
+ "dropped_iterations": 0.0,
+ "success_rps": 0.900893150419734,
+ "goodput_rps": 0.19819649309234147,
+ "goodput_ratio": 0.00041665877540198105,
+ "totals": {
+  "requests": 105600,
+  "success": 200,
+  "goodput": 44,
+  "success_slo_violation": 156,
+  "failed": 105400,
+  "timeouts": 48198,
+  "status_5xx": 15192,
+  "status_4xx_unexpected": 42010,
+  "network_errors": 0,
+  "latency_all_ms": {
+   "count": 105600,
+   "p50": 701.942449,
+   "p95": 2006.759941,
+   "p99": 2057.143688,
+   "max": 4036.681237
+  },
+  "latency_success_ms": {
+   "count": 200,
+   "p50": 1055.527186,
+   "p95": 1898.950459,
+   "p99": 1975.033721,
+   "max": 1977.814335
+  },
+  "latency_failed_ms": {
+   "count": 105400,
+   "p50": 692.818741,
+   "p95": 2006.769873,
+   "p99": 2057.219854,
+   "max": 4036.681237
+  }
+ },
+ "target": "http://gateway:8080",
+ "gateway_rejected": 42010,
+ "gateway_upstream_error": 0,
+ "endpoints": {
+  "/api/slow": {
+   "requests": 105600,
+   "success": 200,
+   "goodput": 44,
+   "success_slo_violation": 156,
+   "failed": 105400,
+   "timeouts": 48198,
+   "status_5xx": 15192,
+   "status_4xx_unexpected": 42010,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 105600,
+    "p50": 701.942449,
+    "p95": 2006.759941,
+    "p99": 2057.143688,
+    "max": 4036.681237
+   },
+   "latency_success_ms": {
+    "count": 200,
+    "p50": 1055.527186,
+    "p95": 1898.950459,
+    "p99": 1975.033721,
+    "max": 1977.814335
+   },
+   "latency_failed_ms": {
+    "count": 105400,
+    "p50": 692.818741,
+    "p95": 2006.769873,
+    "p99": 2057.219854,
+    "max": 4036.681237
+   }
+  }
+ },
+ "resources": {
+  "gateway": {
+   "samples": 98,
+   "cpu_avg_pct": 90.03387755102041,
+   "cpu_max_pct": 209.61,
+   "mem_max_mib": 84.67
+  },
+  "demo-backend": {
+   "samples": 98,
+   "cpu_avg_pct": 79.05806122448979,
+   "cpu_max_pct": 192.4,
+   "mem_max_mib": 126.5
+  },
+  "prometheus": {
+   "samples": 98,
+   "cpu_avg_pct": 2.8483673469387756,
+   "cpu_max_pct": 28.68,
+   "mem_max_mib": 53.24
+  },
+  "grafana": {
+   "samples": 98,
+   "cpu_avg_pct": 2.7825510204081634,
+   "cpu_max_pct": 24.4,
+   "mem_max_mib": 95.88
+  },
+  "k6-bench": {
+   "samples": 97,
+   "cpu_avg_pct": 90.21422680412371,
+   "cpu_max_pct": 290.39,
+   "mem_max_mib": 562.2
+  }
+ },
+ "timeline_bucket_s": 5,
+ "controller": {
+  "algorithm": "fixed",
+  "mode": "protect",
+  "limit_min": 10000.0,
+  "limit_max": 10000.0,
+  "limit_mean": 10000.0,
+  "limit_changes_5s": 0,
+  "direction_reversals_5s": 0,
+  "points": 46,
+  "limit_by_offset": {
+   "0": 10000.0,
+   "5": 10000.0,
+   "10": 10000.0,
+   "15": 10000.0,
+   "20": 10000.0,
+   "25": 10000.0,
+   "30": 10000.0,
+   "35": 10000.0,
+   "40": 10000.0,
+   "45": 10000.0,
+   "50": 10000.0,
+   "55": 10000.0,
+   "60": 10000.0,
+   "65": 10000.0,
+   "70": 10000.0,
+   "75": 10000.0,
+   "80": 10000.0,
+   "85": 10000.0,
+   "90": 10000.0,
+   "95": 10000.0,
+   "100": 10000.0,
+   "105": 10000.0,
+   "110": 10000.0,
+   "115": 10000.0,
+   "120": 10000.0,
+   "125": 10000.0,
+   "130": 10000.0,
+   "135": 10000.0,
+   "140": 10000.0,
+   "145": 10000.0,
+   "150": 10000.0,
+   "155": 10000.0,
+   "160": 10000.0,
+   "165": 10000.0,
+   "170": 10000.0,
+   "175": 10000.0,
+   "180": 10000.0,
+   "185": 10000.0,
+   "190": 10000.0,
+   "195": 10000.0,
+   "200": 10000.0,
+   "205": 10000.0,
+   "210": 10000.0,
+   "215": 10000.0,
+   "220": 10000.0
+  }
+ }
+}

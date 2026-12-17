@@ -1,0 +1,195 @@
+{
+ "scenario": "priority",
+ "description": "Two classes (50% interactive, 50% batch, X-Workload header) at 2\u00d7 nominal capacity on /api/slow.",
+ "schedule": "640 req/s for 120s",
+ "config": {
+  "baseUrl": "http://gateway:8080",
+  "adminUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "duration_s": 120.440363792,
+ "offered_iterations": 76801.0,
+ "offered_rps": 637.6682831399862,
+ "generated_rps": 637.6682831399862,
+ "dropped_iterations": 0.0,
+ "success_rps": 289.86959936697696,
+ "goodput_rps": 289.23027881383604,
+ "goodput_ratio": 0.453574823244489,
+ "totals": {
+  "requests": 76801,
+  "success": 34912,
+  "goodput": 34835,
+  "success_slo_violation": 77,
+  "failed": 41889,
+  "timeouts": 0,
+  "status_5xx": 41889,
+  "status_4xx_unexpected": 0,
+  "network_errors": 0,
+  "latency_all_ms": {
+   "count": 76801,
+   "p50": 258.415388,
+   "p95": 434.379441,
+   "p99": 448.138221,
+   "max": 818.257752
+  },
+  "latency_success_ms": {
+   "count": 34912,
+   "p50": 408.823546,
+   "p95": 439.653326,
+   "p99": 466.185327,
+   "max": 818.257752
+  },
+  "latency_failed_ms": {
+   "count": 41889,
+   "p50": 251.001833,
+   "p95": 267.314186,
+   "p99": 326.919362,
+   "max": 632.282758
+  }
+ },
+ "target": "http://gateway:8080",
+ "gateway_rejected": 41889,
+ "gateway_upstream_error": 0,
+ "endpoints": {
+  "/api/slow (batch)": {
+   "requests": 38413,
+   "success": 17482,
+   "goodput": 17450,
+   "success_slo_violation": 32,
+   "failed": 20931,
+   "timeouts": 0,
+   "status_5xx": 20931,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 38413,
+    "p50": 258.180413,
+    "p95": 434.238495,
+    "p99": 447.707986,
+    "max": 739.509762
+   },
+   "latency_success_ms": {
+    "count": 17482,
+    "p50": 408.794447,
+    "p95": 439.721462,
+    "p99": 467.266554,
+    "max": 739.509762
+   },
+   "latency_failed_ms": {
+    "count": 20931,
+    "p50": 250.993332,
+    "p95": 266.685227,
+    "p99": 326.693083,
+    "max": 627.0092
+   }
+  },
+  "/api/slow (interactive)": {
+   "requests": 38388,
+   "success": 17430,
+   "goodput": 17385,
+   "success_slo_violation": 45,
+   "failed": 20958,
+   "timeouts": 0,
+   "status_5xx": 20958,
+   "status_4xx_unexpected": 0,
+   "network_errors": 0,
+   "latency_all_ms": {
+    "count": 38388,
+    "p50": 258.707552,
+    "p95": 434.492276,
+    "p99": 448.637025,
+    "max": 818.257752
+   },
+   "latency_success_ms": {
+    "count": 17430,
+    "p50": 408.846263,
+    "p95": 439.593379,
+    "p99": 464.822316,
+    "max": 818.257752
+   },
+   "latency_failed_ms": {
+    "count": 20958,
+    "p50": 251.010485,
+    "p95": 267.949996,
+    "p99": 327.665077,
+    "max": 632.282758
+   }
+  }
+ },
+ "resources": {
+  "gateway": {
+   "samples": 57,
+   "cpu_avg_pct": 38.26964912280702,
+   "cpu_max_pct": 81.25,
+   "mem_max_mib": 68.63
+  },
+  "demo-backend": {
+   "samples": 57,
+   "cpu_avg_pct": 55.25491228070175,
+   "cpu_max_pct": 181.11,
+   "mem_max_mib": 60.02
+  },
+  "prometheus": {
+   "samples": 57,
+   "cpu_avg_pct": 1.6677192982456142,
+   "cpu_max_pct": 21.16,
+   "mem_max_mib": 121.6
+  },
+  "grafana": {
+   "samples": 57,
+   "cpu_avg_pct": 1.8124561403508772,
+   "cpu_max_pct": 20.01,
+   "mem_max_mib": 301.5
+  },
+  "k6-bench": {
+   "samples": 56,
+   "cpu_avg_pct": 67.20303571428572,
+   "cpu_max_pct": 392.03,
+   "mem_max_mib": 659.1
+  }
+ },
+ "timeline_bucket_s": 5,
+ "controller": {
+  "algorithm": "gradient",
+  "mode": "protect",
+  "limit_min": 8.0,
+  "limit_max": 56.0,
+  "limit_mean": 44.25925925925926,
+  "limit_changes_5s": 18,
+  "direction_reversals_5s": 6,
+  "points": 27,
+  "limit_by_offset": {
+   "0": 8.0,
+   "5": 10.0,
+   "10": 22.0,
+   "15": 27.0,
+   "20": 37.0,
+   "25": 46.0,
+   "30": 48.0,
+   "35": 43.0,
+   "40": 51.0,
+   "45": 52.0,
+   "50": 52.0,
+   "55": 52.0,
+   "60": 54.0,
+   "65": 55.0,
+   "70": 52.0,
+   "75": 52.0,
+   "80": 53.0,
+   "85": 56.0,
+   "90": 53.0,
+   "95": 52.0,
+   "100": 52.0,
+   "105": 52.0,
+   "110": 51.0,
+   "115": 51.0,
+   "120": 53.0,
+   "125": 53.0
+  }
+ }
+}

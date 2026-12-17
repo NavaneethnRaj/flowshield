@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from . import __version__
@@ -177,6 +177,28 @@ async def slow(rt: RT, ms: Annotated[float | None, Query()] = None) -> Response:
         await asyncio.sleep(rt.scaled(service_ms))
         return {"ok": True, "service_ms": service_ms}
     return await handle(rt, work)
+
+
+@api.get("/stream")
+async def stream(
+    events: Annotated[int, Query(ge=1, le=600)] = 10,
+    interval_ms: Annotated[int, Query(ge=10, le=10_000)] = 1000,
+) -> Response:
+    """Server-sent events: a long-lived response for long-lived-connection tests.
+
+    It deliberately holds no worker slot (an idle stream costs the server little),
+    and its total duration is bounded (events × interval ≤ 5 minutes).
+    """
+    if events * interval_ms > 300_000:
+        raise HTTPException(422, "events × interval_ms must be ≤ 300000")
+
+    async def gen() -> AsyncIterator[bytes]:
+        for i in range(events):
+            yield f"id: {i}\ndata: {{\"seq\": {i}}}\n\n".encode()
+            if i < events - 1:
+                await asyncio.sleep(interval_ms / 1000)
+
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
 
 def _burn_cpu(iterations: int) -> str:

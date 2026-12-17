@@ -2,11 +2,12 @@
 
 **Adaptive traffic orchestration and overload protection for any HTTP application. Self-hosted, Docker-first, no code changes.**
 
-> **Project status: Phase 2 (universal reverse proxy, fixed limits).**
-> The gateway runs standalone or in the development environment and enforces **fixed**
-> concurrency limits, rate limits, size and connection limits. Adaptive limits, queues and the
-> control plane come in later phases. The image is built locally (`flowshield-gateway:dev`);
-> it is not published to a registry.
+> **Project status: Phase 3 (adaptive concurrency).**
+> The gateway runs standalone or in the development environment. It learns a concurrency limit per
+> upstream (and per route) from observed latency and failures (gradient or AIMD, or fixed if
+> configured), and publishes a passive capacity estimate with its confidence. Queues, the control
+> plane and the dashboard come in later phases. The image is built locally
+> (`flowshield-gateway:dev`); it is not published to a registry.
 > See [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
 ## What it will do
@@ -23,7 +24,9 @@ Main features (planned, by phase):
 - Universal reverse proxy with secure defaults (Phase 2)
 - Fixed, AIMD and gradient-based adaptive concurrency limits, with a capacity
   estimate learned from observed behaviour and a reason recorded for every change (Phase 3)
-- Bounded queues, priorities, shared budgets, rate limiting, circuit breaking (Phase 4)
+- Endpoint-aware classification (methods, hosts, route templates, trusted headers), workload
+  groups and shared-resource budgets, bounded priority queues with fair scheduling, layered and
+  per-client rate limits, circuit breakers, explicit request lifecycle (Phase 4)
 - Control plane with versioned configuration and rollback (Phase 5)
 - Dashboard, Prometheus and Grafana (Phase 6)
 - Reproducible benchmarks and a development release (Phase 7)
@@ -65,6 +68,8 @@ make test              # unit tests, lint, config and docs checks (in containers
 make test-integration  # end-to-end checks against the running stack
 make benchmark         # baseline k6 scenarios against the backend without FlowShield
 make compare           # direct vs gateway (unrestricted / fixed concurrency / rate limit)
+make compare-adaptive  # unprotected vs rate limit vs fixed vs AIMD vs gradient (~95 min)
+make compare-traffic   # Phase 4: no queue vs queue vs priority workloads (~35 min)
 make stop
 ```
 

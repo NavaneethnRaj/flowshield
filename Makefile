@@ -104,6 +104,15 @@ benchmark-quick: .env ## All scenarios at 20 % duration (~4 min), label "quick"
 compare: .env ## Phase 2 comparison: direct vs proxy vs fixed concurrency vs rate limit (~25 min)
 	scripts/compare.sh
 
+.PHONY: compare-adaptive
+compare-adaptive: .env ## Phase 3: direct, rate limit, fixed 16/256, AIMD, gradient, observe × 4 scenarios (~75 min)
+	CONFIGS="direct ratelimit fixed fixed256 aimd gradient observe" \
+	SCENARIOS="overload degradation recovery capacity-shift" scripts/compare.sh
+
+.PHONY: compare-traffic
+compare-traffic: .env ## Phase 4: gradient vs gradient+queue vs workloads (priority) × priority, burst, overload (~35 min)
+	CONFIGS="gradient queue workloads" SCENARIOS="priority burst overload" scripts/compare.sh
+
 .PHONY: benchmark-repeat
 benchmark-repeat: .env ## Repeat one scenario: make benchmark-repeat SCENARIO=overload RUNS=3
 	SCENARIOS="$(SCENARIO)" RUNS=$(RUNS) LABEL=repeat-$(SCENARIO) scripts/benchmark.sh

@@ -62,6 +62,13 @@ check "upstream status propagated (503 from /api/fail)" bash -c "curl -s -D - -o
 check "absolute-form proxy request refused" bash -c "curl -s -o /dev/null -w '%{http_code}' --request-target 'http://example.com/' $GW | grep -qx 400"
 check "concurrency limit → 503 concurrency_limit" bash -c "for i in \$(seq 40); do curl -s -o /dev/null -D - '$GW/api/slow?ms=1500' & done 2>/dev/null | grep -qi 'x-flowshield-reject-reason: concurrency_limit'; wait"
 check "admin metrics require token" bash -c "docker run --rm --network flowshield_observability curlimages/curl:8.11.1 -s -o /dev/null -w '%{http_code}' http://gateway:8081/metrics | grep -qx 401"
+admin_get() { docker run --rm --network flowshield_observability -v "$PWD/secrets/gateway_admin_token:/t:ro" curlimages/curl:8.11.1 \
+  sh -c 'curl -s -H "Authorization: Bearer $(cat /t)" "http://gateway:8081$0"' "$1"; }
+check "adaptive controller listed on /controllers" bash -c "$(declare -f admin_get); admin_get /controllers | grep -q '\"algorithm\": *\"gradient\"'"
+check "metrics export flowshield_concurrency_limit" bash -c "$(declare -f admin_get); admin_get /metrics | grep -q '^flowshield_concurrency_limit{'"
+check "circuit breaker listed and closed on /circuits" bash -c "$(declare -f admin_get); admin_get /circuits | grep -q '\"state\": *\"closed\"'"
+check "default workload queue listed on /queues" bash -c "$(declare -f admin_get); admin_get /queues | grep -q '\"name\": *\"default\"'"
+check "lifecycle terminal states exported" bash -c "$(declare -f admin_get); admin_get /metrics | grep -q '^flowshield_requests_terminal_total{'"
 
 echo "==> fault injection"
 check "admin requires token" bash -c "docker compose exec -T demo-backend python -I -c \"

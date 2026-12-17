@@ -1,0 +1,17 @@
+{
+ "scenario": "priority",
+ "description": "Two classes (50% interactive, 50% batch, X-Workload header) at 2× nominal capacity on /api/slow.",
+ "schedule": "640 req/s for 120s",
+ "cfg": {
+  "baseUrl": "http://gateway:8080",
+  "adminUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "gateway_rejected": 41889,
+ "gateway_upstream_error": 0
+}

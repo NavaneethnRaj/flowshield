@@ -19,8 +19,12 @@ func TestStandaloneEnvOnly(t *testing.T) {
 		t.Fatalf("unexpected upstreams: %+v", c.Upstreams)
 	}
 	u := c.Upstreams[0]
-	if u.MaxConcurrency != 256 || u.RequestTimeout != 60*time.Second || u.DialTimeout != 5*time.Second {
+	if u.RequestTimeout != 60*time.Second || u.DialTimeout != 5*time.Second {
 		t.Fatalf("defaults not applied: %+v", u)
+	}
+	cc := c.UpstreamConcurrency(0)
+	if cc.Algorithm != DefaultAlgorithm || cc.Mode != ModeProtect || cc.MaxLimit != 256 || cc.InitialLimit != 8 || cc.MinLimit != 2 {
+		t.Fatalf("adaptive defaults not applied: %+v", cc)
 	}
 	if c.Mode != ModeProduction || c.Server.Listen != ":8080" || c.Admin.Listen != ":8081" {
 		t.Fatal("unexpected server defaults")
@@ -82,9 +86,9 @@ routes:
 	if c.Upstreams[0].RequestTimeout != 5*time.Second {
 		t.Fatal("file value must survive when env does not set it")
 	}
-	if c.Limits.MaxConcurrency != 99 || c.Upstreams[0].MaxConcurrency != 99 || c.Upstreams[1].MaxConcurrency != 7 {
+	if c.Limits.MaxConcurrency != 99 || c.UpstreamConcurrency(0).MaxLimit != 99 || c.UpstreamConcurrency(1).MaxLimit != 7 {
 		t.Fatalf("max concurrency precedence wrong: %d %d %d", c.Limits.MaxConcurrency,
-			c.Upstreams[0].MaxConcurrency, c.Upstreams[1].MaxConcurrency)
+			c.UpstreamConcurrency(0).MaxLimit, c.UpstreamConcurrency(1).MaxLimit)
 	}
 	if c.Limits.MaxRequestBodyBytes != 2<<20 || c.Routes[0].RateLimit.Burst != 5 {
 		t.Fatal("file values not loaded")
@@ -185,5 +189,101 @@ func TestAdminTokenFromFile(t *testing.T) {
 func TestSupportedEnvDocumented(t *testing.T) {
 	if len(SupportedEnv()) < 20 {
 		t.Fatal("env list unexpectedly short")
+	}
+}
+
+func TestConcurrencyFromYAMLPartialBlocksAreCompleted(t *testing.T) {
+	p := writeFile(t, `
+limits:
+  max_concurrency: 100
+  concurrency: {algorithm: aimd, latency_target: 300ms, aimd: {increase: 2}}
+upstreams:
+  - name: default
+    url: http://a
+  - name: slow
+    url: http://b
+    max_concurrency: 40
+    concurrency: {algorithm: gradient, mode: observe, initial_limit: 5, gradient: {tolerance: 2}}
+routes:
+  - {name: writes, path_prefix: /w, concurrency: {algorithm: aimd, max_limit: 12}}
+  - {name: legacy, path_prefix: /l, max_concurrency: 6}
+  - {name: plain, path_prefix: /p}
+`)
+	c, err := Load(env("FLOWSHIELD_CONFIG_FILE=" + p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := c.UpstreamConcurrency(0)
+	if d.Algorithm != AlgorithmAIMD || d.LatencyTarget != 300*time.Millisecond || d.AIMD.Increase != 2 ||
+		d.AIMD.DecreaseFactor != 0.9 || d.MaxLimit != 100 || d.MinSamples != 20 {
+		t.Fatalf("global block not completed: %+v", d)
+	}
+	s := c.UpstreamConcurrency(1)
+	if s.Algorithm != AlgorithmGradient || s.Mode != ModeObserve || s.MaxLimit != 40 || s.InitialLimit != 5 ||
+		s.Gradient.Tolerance != 2 || s.Gradient.Smoothing != 0.2 {
+		t.Fatalf("upstream block not completed: %+v", s)
+	}
+	if w := c.RouteConcurrency(0); w == nil || w.MaxLimit != 12 || w.Algorithm != AlgorithmAIMD {
+		t.Fatalf("route block: %+v", w)
+	}
+	if l := c.RouteConcurrency(1); l == nil || l.Algorithm != AlgorithmFixed || l.MaxLimit != 6 || l.InitialLimit != 6 {
+		t.Fatalf("legacy route max_concurrency must map to a fixed scope: %+v", l)
+	}
+	if c.RouteConcurrency(2) != nil {
+		t.Fatal("routes without limits have no own scope")
+	}
+}
+
+func TestConcurrencyEnv(t *testing.T) {
+	c, err := Load(env("FLOWSHIELD_UPSTREAM_URL=http://b", "FLOWSHIELD_CONCURRENCY_ALGORITHM=aimd",
+		"FLOWSHIELD_CONCURRENCY_MODE=observe", "FLOWSHIELD_INITIAL_CONCURRENCY=4", "FLOWSHIELD_MIN_CONCURRENCY=1",
+		"FLOWSHIELD_LATENCY_TARGET=200ms", "FLOWSHIELD_MAX_CONCURRENCY=50"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := c.UpstreamConcurrency(0)
+	if cc.Algorithm != AlgorithmAIMD || cc.Mode != ModeObserve || cc.InitialLimit != 4 || cc.MinLimit != 1 ||
+		cc.LatencyTarget != 200*time.Millisecond || cc.MaxLimit != 50 {
+		t.Fatalf("env not applied: %+v", cc)
+	}
+}
+
+func TestFixedAlgorithmUsesMaxLimit(t *testing.T) {
+	c, err := Load(env("FLOWSHIELD_UPSTREAM_URL=http://b", "FLOWSHIELD_CONCURRENCY_ALGORITHM=fixed", "FLOWSHIELD_MAX_CONCURRENCY=16"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cc := c.UpstreamConcurrency(0); cc.InitialLimit != 16 || cc.MinLimit != 16 || cc.MaxLimit != 16 {
+		t.Fatalf("fixed must enforce max_limit: %+v", cc)
+	}
+}
+
+func TestConcurrencyValidation(t *testing.T) {
+	cases := map[string][]string{
+		"bad algorithm":   {"FLOWSHIELD_CONCURRENCY_ALGORITHM=pid"},
+		"bad mode":        {"FLOWSHIELD_CONCURRENCY_MODE=enforce"},
+		"observe+fixed":   {"FLOWSHIELD_CONCURRENCY_ALGORITHM=fixed", "FLOWSHIELD_CONCURRENCY_MODE=observe"},
+		"initial > max":   {"FLOWSHIELD_INITIAL_CONCURRENCY=300"},
+		"min > initial":   {"FLOWSHIELD_MIN_CONCURRENCY=9"},
+		"negative target": {"FLOWSHIELD_LATENCY_TARGET=-1s"},
+	}
+	for name, e := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Load(append([]string{"FLOWSHIELD_UPSTREAM_URL=http://b"}, e...)); err == nil {
+				t.Fatalf("expected error for %v", e)
+			}
+		})
+	}
+	p := writeFile(t, `
+upstreams:
+  - name: a
+    url: http://a
+    concurrency: {aimd: {decrease_factor: 1.5}, gradient: {tolerance: 0.5}, latency_percentile: 1.2, min_duration: 10s, max_duration: 1s}
+`)
+	_, err := Load(env("FLOWSHIELD_CONFIG_FILE=" + p))
+	for _, want := range []string{"aimd", "gradient", "latency_percentile", "min_duration"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in %v", want, err)
+		}
 	}
 }

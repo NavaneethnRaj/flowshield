@@ -19,7 +19,7 @@ supports, how it is configured and how it fails. Architecture intent is in
 | 5 | Validation: method allowlist; no `CONNECT`, `TRACE`, `OPTIONS *`; no absolute-form request targets; optional `allowed_hosts`; `Upgrade` refused unless `allow_websocket` | reject | 405 / 400 / 421 / 501 | `method_not_allowed`, `invalid_request`, `proxy_request_denied`, `host_not_allowed`, `upgrade_not_supported` |
 | 6 | Declared body size > limit | reject before admission | 413 | `body_too_large` |
 | 7 | Rate limit: route bucket, then global bucket | reject | 429 + `Retry-After` | `rate_limited` |
-| 8 | Concurrency: route limit (optional), then upstream limit; atomic CAS, never blocks | reject | 503 + `Retry-After: 1` | `concurrency_limit` |
+| 8 | Concurrency: route limit (optional), then upstream limit; atomic CAS, never blocks. Limits are adaptive since Phase 3 ([11](11-adaptive-concurrency.md)) | reject | 503 + `Retry-After: 1` | `concurrency_limit` |
 | 9 | Proxy to configured upstream; deadline = `request_timeout`; streamed body limit | upstream failure | 502 / 504 | none; instead `X-FlowShield-Error: upstream_connect \| upstream_timeout \| upstream_tls \| upstream_protocol` |
 | 10 | Release permit (completion, error, client cancel, mid-response abort); metrics; access log | — | — | — |
 
@@ -30,8 +30,9 @@ rejections carry `X-FlowShield-Reject-Reason` and are counted in
 counted in `flowshield_upstream_errors_total`. Upstream responses (including the
 upstream's own 5xx) are passed through unchanged.
 
-Phase 2 has **no queue**: when the concurrency limit is reached, the request is rejected
-immediately. Bounded queues come in Phase 4.
+By default there is **no queue**: when a concurrency limit is reached, the request is rejected
+immediately. Phase 4 adds opt-in bounded queues per workload, together with workloads, budgets,
+per-client rate limits and circuit breakers ([12 — Traffic management](12-traffic-management.md)).
 
 ## 2. Protocol support
 
@@ -81,7 +82,15 @@ file has none). Upstreams without explicit `max_concurrency` inherit `limits.max
 | `FLOWSHIELD_MODE` | `mode` | `production` |
 | `FLOWSHIELD_LISTEN` / `FLOWSHIELD_ADMIN_LISTEN` | `server.listen` / `admin.listen` | `:8080` / `:8081` |
 | `FLOWSHIELD_ADMIN_TOKEN` / `_FILE` | admin bearer token | unset (admin open on its private port) |
-| `FLOWSHIELD_MAX_CONCURRENCY` | `limits.max_concurrency` | `256` |
+| `FLOWSHIELD_MAX_CONCURRENCY` | `limits.max_concurrency` (safety bound; the limit for `fixed`) | `256` |
+| `FLOWSHIELD_CONCURRENCY_ALGORITHM` / `_MODE` | `limits.concurrency.algorithm` / `.mode` | `gradient` / `protect` (Phase 3, [11](11-adaptive-concurrency.md)) |
+| `FLOWSHIELD_INITIAL_CONCURRENCY` / `FLOWSHIELD_MIN_CONCURRENCY` | `limits.concurrency.initial_limit` / `.min_limit` | `8` / `2` |
+| `FLOWSHIELD_LATENCY_TARGET` | `limits.concurrency.latency_target` | `1s` |
+| `FLOWSHIELD_ADMISSION` | default workload `admission` (`reject` / `queue`) | `reject` |
+| `FLOWSHIELD_QUEUE_MAX_LENGTH` / `FLOWSHIELD_QUEUE_MAX_WAIT` | default workload `queue.max_length` / `.max_wait` | `128` / `250ms` |
+| `FLOWSHIELD_CLIENT_RATE_LIMIT_RPS` / `_BURST` | default workload `client_rate_limit` | off |
+| `FLOWSHIELD_CLIENT_IDENTITY` | `limits.client_identity` (`ip` or `header:<Name>`) | `ip` |
+| `FLOWSHIELD_CIRCUIT_BREAKER` | `limits.circuit_breaker.enabled` | `true` |
 | `FLOWSHIELD_RATE_LIMIT_RPS` / `_BURST` | `limits.rate_limit` | `0` (off) |
 | `FLOWSHIELD_MAX_REQUEST_BODY_BYTES` | `limits.max_request_body_bytes` | `10MiB` |
 | `FLOWSHIELD_MAX_CONNECTIONS` | `server.max_connections` | `10000` |

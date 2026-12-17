@@ -221,3 +221,13 @@ async def test_metrics_use_route_templates_and_expose_state(make_client):
     assert 'demo_resource_capacity{resource="workers"} 16.0' in text
     assert "demo_fault_active 0.0" in text
     assert "process_resident_memory_bytes" in text
+
+
+async def test_stream_sends_bounded_events(make_client):
+    c, _ = make_client()
+    r = await c.get("/api/stream", params={"events": 3, "interval_ms": 10})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/event-stream")
+    assert r.text.count("data: ") == 3
+    r = await c.get("/api/stream", params={"events": 600, "interval_ms": 10_000})
+    assert r.status_code == 422

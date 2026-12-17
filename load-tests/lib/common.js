@@ -84,9 +84,9 @@ function cb(expected) {
   return callbacks[key];
 }
 
-export function get(path, name, expected = [200]) {
+export function get(path, name, expected = [200], headers = {}) {
   const res = http.get(cfg.baseUrl + path, {
-    timeout: cfg.timeout, tags: { name }, responseCallback: cb(expected),
+    timeout: cfg.timeout, tags: { name }, responseCallback: cb(expected), headers,
   });
   record(res, expected);
   return res;
@@ -120,7 +120,7 @@ export function faultTimeline(steps) {
   const out = {};
   steps.forEach((s, i) => {
     out[`fault_control_${i}`] = {
-      executor: 'shared-iterations', vus: 1, iterations: 1, startTime: dur(s.at),
+      executor: 'shared-iterations', vus: 1, iterations: 1, startTime: s.at === 0 ? '0s' : dur(s.at),
       exec: 'applyFault', env: { FAULT_STEP: JSON.stringify(s.faults) }, maxDuration: '30s',
     };
   });

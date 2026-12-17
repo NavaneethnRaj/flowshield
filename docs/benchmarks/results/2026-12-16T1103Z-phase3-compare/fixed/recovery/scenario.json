@@ -1,0 +1,17 @@
+{
+ "scenario": "recovery",
+ "description": "Failure and recovery: 30 s full unavailability, then 30 s resource exhaustion (75 % of workers lost), under steady 0.5× load.",
+ "schedule": "constant 160 req/s for 180s; unavailable t=30–60s; workers×0.25 t=90–120s",
+ "cfg": {
+  "baseUrl": "http://gateway:8080",
+  "adminUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "gateway_rejected": 5228,
+ "gateway_upstream_error": 0
+}

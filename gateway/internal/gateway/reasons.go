@@ -21,6 +21,13 @@ const (
 	ReasonHostNotAllowed     Reason = "host_not_allowed"
 	ReasonUpgradeUnsupported Reason = "upgrade_not_supported"
 	ReasonShuttingDown       Reason = "shutting_down"
+	// Phase 4
+	ReasonQueueFull         Reason = "queue_full"
+	ReasonQueueTimeout      Reason = "queue_timeout"
+	ReasonDeadlineExceeded  Reason = "deadline_exceeded"
+	ReasonCircuitOpen       Reason = "circuit_open"
+	ReasonClientRateLimited Reason = "client_rate_limited"
+	ReasonStreamLimit       Reason = "stream_limit"
 )
 
 // UpstreamErrorKind is a closed enumeration for upstream failures.
@@ -50,6 +57,12 @@ var reasonStatus = map[Reason]int{
 	ReasonHostNotAllowed:     http.StatusMisdirectedRequest,
 	ReasonUpgradeUnsupported: http.StatusNotImplemented,
 	ReasonShuttingDown:       http.StatusServiceUnavailable,
+	ReasonQueueFull:          http.StatusServiceUnavailable,
+	ReasonQueueTimeout:       http.StatusServiceUnavailable,
+	ReasonDeadlineExceeded:   http.StatusServiceUnavailable,
+	ReasonCircuitOpen:        http.StatusServiceUnavailable,
+	ReasonClientRateLimited:  http.StatusTooManyRequests,
+	ReasonStreamLimit:        http.StatusServiceUnavailable,
 }
 
 // writeJSON writes a static-shape JSON body. No request data is reflected

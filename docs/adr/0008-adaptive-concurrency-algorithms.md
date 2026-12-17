@@ -1,6 +1,6 @@
 # ADR-0008: Adaptive concurrency algorithm selection
 
-- Status: Accepted (parameters to be tuned and validated in Phase 3)
+- Status: Accepted. Default algorithm and parameters decided by [ADR-0014](0014-adaptive-concurrency-defaults.md) (gradient)
 - Date: 2026-12-16
 - Phase: 0
 

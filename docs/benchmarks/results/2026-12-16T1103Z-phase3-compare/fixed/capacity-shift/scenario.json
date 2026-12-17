@@ -1,0 +1,17 @@
+{
+ "scenario": "capacity-shift",
+ "description": "Capacity shift under constant 1.5× load: 4 workers (0–50 s), full (50–110 s), slowdown ×2.5 (110–170 s), full (170–220 s).",
+ "schedule": "constant 480 req/s for 220s; workers×0.25 t=0–50s; latency×2.5 t=110–170s",
+ "cfg": {
+  "baseUrl": "http://gateway:8080",
+  "adminUrl": "http://demo-backend:8000",
+  "capacity": 320,
+  "sloMs": 500,
+  "timeout": "2s",
+  "scale": 1,
+  "maxVUs": 3000,
+  "resultsDir": "/results"
+ },
+ "gateway_rejected": 65201,
+ "gateway_upstream_error": 0
+}

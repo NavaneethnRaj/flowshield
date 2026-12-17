@@ -57,6 +57,23 @@ mkdir -p "$OUT"
   echo '```'
 } > "$OUT/metadata.md"
 
+# Controller time series from Prometheus (scrape interval 5 s) for convergence analysis.
+capture_controller() {
+  local dir=$1 start=$2 end=$3 out="{"
+  local first=1
+  for q in 'flowshield_concurrency_limit{scope="upstream:default"}' \
+           'flowshield_concurrency_recommended{scope="upstream:default"}' \
+           'flowshield_inflight{scope="upstream:default"}'; do
+    enc=$(printf '%s' "$q" | od -An -tx1 | tr -d ' \n' | sed 's/../%&/g')
+    body=$(docker compose exec -T prometheus wget -qO- \
+      "http://127.0.0.1:9090/api/v1/query_range?query=$enc&start=$start&end=$end&step=5" || echo '{}')
+    name=${q%%\{*}
+    [[ $first == 1 ]] || out+=","
+    out+="\"$name\":$body"; first=0
+  done
+  echo "$out}" > "$dir/controller.json"
+}
+
 sample_stats() {  # docker stats for this project's containers only
   while :; do
     docker stats --no-stream --format '{{json .}}' 2>/dev/null | grep '"Name":"flowshield-' >> "$1" || true
@@ -70,6 +87,7 @@ for s in $SCENARIOS; do
     echo "==> $s (run $i/$RUNS) → $dir"
     docker compose exec -T demo-backend python -m demo_backend.cli reset >/dev/null
     docker compose exec -T demo-backend python -m demo_backend.cli wait-idle 120 >/dev/null
+    run_start=$(date +%s)
     sample_stats "$dir/stats.jsonl" & sampler=$!
     set +e
     K6_RESULTS_DIR="$PWD/$dir" docker compose --profile loadtest run --rm --name flowshield-k6-bench \
@@ -81,6 +99,10 @@ for s in $SCENARIOS; do
     rm -f "$dir/k6-stdout.raw"
     set -e
     kill "$sampler" 2>/dev/null; wait "$sampler" 2>/dev/null || true
+    if [[ "${BENCH_TARGET_URL:-}" == *gateway* ]]; then
+      sleep 6  # let Prometheus scrape the final state
+      capture_controller "$dir" "$run_start" "$(date +%s)"
+    fi
     if [[ $rc -ne 0 ]]; then
       echo "k6 failed for $s (exit $rc); see $dir/k6-stdout.txt" >&2
       tail -20 "$dir/k6-stdout.txt" >&2
