@@ -82,7 +82,16 @@ var envSetters = map[string]func(c *Config, v string) error{
 		c.Limits.CircuitBreaker.Enabled = &b
 		return err
 	},
-	"FLOWSHIELD_MAX_CONNECTIONS": intSetter(func(c *Config) *int { return &c.Server.MaxConnections }),
+	// Phase 5: control-plane synchronisation.
+	"FLOWSHIELD_CONTROL_PLANE_URL":        func(c *Config, v string) error { c.ControlPlane.URL = v; return nil },
+	"FLOWSHIELD_CONTROL_PLANE_TOKEN":      func(c *Config, v string) error { c.ControlPlane.Token = v; return nil },
+	"FLOWSHIELD_CONTROL_PLANE_TOKEN_FILE": func(c *Config, v string) error { c.ControlPlane.TokenFile = v; return nil },
+	"FLOWSHIELD_CONTROL_PLANE_CA_FILE":    func(c *Config, v string) error { c.ControlPlane.CAFile = v; return nil },
+	"FLOWSHIELD_GATEWAY_INSTANCE_ID":      func(c *Config, v string) error { c.ControlPlane.InstanceID = v; return nil },
+	"FLOWSHIELD_CONFIG_POLL_INTERVAL":     durationSetter(func(c *Config) *time.Duration { return &c.ControlPlane.PollInterval }),
+	"FLOWSHIELD_CONFIG_CACHE_FILE":        func(c *Config, v string) error { c.ControlPlane.CacheFile = v; return nil },
+	"FLOWSHIELD_UNMATCHED_ROUTE":          func(c *Config, v string) error { c.UnmatchedRoute = v; return nil },
+	"FLOWSHIELD_MAX_CONNECTIONS":          intSetter(func(c *Config) *int { return &c.Server.MaxConnections }),
 	"FLOWSHIELD_MAX_REQUEST_BODY_BYTES": func(c *Config, v string) error {
 		b, err := ParseByteSize(v)
 		c.Limits.MaxRequestBodyBytes = b
@@ -260,6 +269,14 @@ func Load(environ []string) (*Config, error) {
 		}
 		cfg.Admin.Token = strings.TrimSpace(string(b))
 	}
+	if cp := &cfg.ControlPlane; cp.Token == "" && cp.TokenFile != "" {
+		b, err := os.ReadFile(cp.TokenFile)
+		if err != nil {
+			return nil, fmt.Errorf("reading control plane token file: %w", err)
+		}
+		cp.Token = strings.TrimSpace(string(b))
+	}
+	controlPlaneDefaults(&cfg.ControlPlane)
 	for i := range cfg.Upstreams {
 		upstreamDefaults(&cfg.Upstreams[i])
 	}

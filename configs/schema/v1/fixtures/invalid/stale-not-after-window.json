@@ -1,0 +1,14 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000",
+      "concurrency": {
+        "algorithm": "gradient",
+        "max_limit": 10,
+        "max_duration": "30s",
+        "stale_after": "10s"
+      }
+    }
+  ]
+}

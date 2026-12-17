@@ -8,9 +8,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"sync"
+	"syscall"
 	"time"
 
 	"flowshield/gateway/internal/admission"
@@ -35,8 +37,8 @@ type Upstream struct {
 	proxy          *httputil.ReverseProxy
 }
 
-func buildTransport(u config.UpstreamConfig, maxLimit int) (*http.Transport, error) {
-	dialer := &net.Dialer{Timeout: u.DialTimeout, KeepAlive: 30 * time.Second}
+func buildTransport(u config.UpstreamConfig, maxLimit int, guard func(network, address string, c syscall.RawConn) error) (*http.Transport, error) {
+	dialer := &net.Dialer{Timeout: u.DialTimeout, KeepAlive: 30 * time.Second, Control: guard}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.TLS.ServerName}
 	if u.TLS.CAFile != "" {
 		pem, err := os.ReadFile(u.TLS.CAFile)
@@ -102,3 +104,32 @@ func newBufferPool() *bufferPool {
 
 func (b *bufferPool) Get() []byte  { return *(b.p.Get().(*[]byte)) }
 func (b *bufferPool) Put(x []byte) { b.p.Put(&x) }
+
+var (
+	linkLocal4 = netip.MustParsePrefix("169.254.0.0/16")
+	linkLocal6 = netip.MustParsePrefix("fe80::/10")
+)
+
+// errDestinationBlocked: the resolved upstream address is forbidden.
+var errDestinationBlocked = errors.New("upstream destination blocked by gateway security policy")
+
+// dialGuard checks the address actually dialled, after DNS resolution.
+// Configuration validation already refuses link-local IP literals; this
+// closes the gap where an allowed host *name* resolves to a link-local
+// (cloud metadata) address, whatever the configuration source.
+func (g *Gateway) dialGuard() func(network, address string, c syscall.RawConn) error {
+	if g.cfg.Security.AllowLinkLocalUpstreams {
+		return nil
+	}
+	return func(_, address string, _ syscall.RawConn) error {
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil {
+			return nil // not an IP:port (cannot happen for TCP dials)
+		}
+		ip := ap.Addr().Unmap()
+		if linkLocal4.Contains(ip) || linkLocal6.Contains(ip) {
+			return fmt.Errorf("%w: %s is link-local", errDestinationBlocked, ip)
+		}
+		return nil
+	}
+}

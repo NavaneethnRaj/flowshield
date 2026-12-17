@@ -1,0 +1,161 @@
+{
+  "upstreams": [
+    {
+      "name": "shop.api",
+      "url": "http://shop-api.internal:8000",
+      "request_timeout": "15s",
+      "response_header_timeout": "10s",
+      "dial_timeout": "2s",
+      "preserve_host": true,
+      "concurrency": {
+        "algorithm": "gradient",
+        "mode": "protect",
+        "initial_limit": 8,
+        "min_limit": 2,
+        "max_limit": 200,
+        "latency_target": "250ms"
+      },
+      "rate_limit": {
+        "rps": 500,
+        "burst": 1000
+      },
+      "circuit_breaker": {
+        "enabled": true,
+        "window": "10s",
+        "min_requests": 20,
+        "failure_ratio": 0.5,
+        "open_duration": "5s",
+        "half_open_requests": 3,
+        "failure_statuses": [
+          502,
+          503,
+          504
+        ]
+      }
+    },
+    {
+      "name": "blog.web",
+      "url": "https://blog.internal:8443",
+      "concurrency": {
+        "algorithm": "fixed",
+        "max_limit": 64
+      },
+      "circuit_breaker": {
+        "enabled": false
+      }
+    }
+  ],
+  "policies": [
+    {
+      "name": "shop.interactive",
+      "admission": "queue",
+      "queue": {
+        "strategy": "fifo",
+        "max_length": 200,
+        "max_wait": "300ms"
+      },
+      "priority": "high",
+      "weight": 4,
+      "deadline": "2s"
+    },
+    {
+      "name": "shop.batch",
+      "admission": "reject",
+      "priority": "low",
+      "rate_limit": {
+        "rps": 50,
+        "burst": 50
+      },
+      "client_rate_limit": {
+        "rps": 5,
+        "burst": 10
+      }
+    }
+  ],
+  "budgets": [
+    {
+      "name": "shop.db",
+      "max_concurrency": 20
+    }
+  ],
+  "workloads": [
+    {
+      "name": "shop.default",
+      "policy": "shop.interactive"
+    },
+    {
+      "name": "shop.checkout",
+      "policy": "shop.interactive",
+      "budgets": [
+        {
+          "name": "shop.db",
+          "cost": 2
+        }
+      ],
+      "max_concurrency": 40
+    },
+    {
+      "name": "shop.reports",
+      "policy": "shop.batch",
+      "budgets": [
+        {
+          "name": "shop.db"
+        }
+      ]
+    },
+    {
+      "name": "blog.default"
+    }
+  ],
+  "routes": [
+    {
+      "name": "shop.checkout",
+      "path_prefix": "/checkout/",
+      "hosts": [
+        "shop.example.com",
+        "www.shop.example.com"
+      ],
+      "methods": [
+        "POST"
+      ],
+      "upstream": "shop.api",
+      "workload": "shop.checkout",
+      "max_request_body_bytes": 65536
+    },
+    {
+      "name": "shop.reports",
+      "path": "/reports/{id}",
+      "hosts": [
+        "shop.example.com",
+        "www.shop.example.com"
+      ],
+      "upstream": "shop.api",
+      "workload": "shop.reports",
+      "rate_limit": {
+        "rps": 10,
+        "burst": 20
+      }
+    },
+    {
+      "name": "shop._default",
+      "path_prefix": "/",
+      "hosts": [
+        "shop.example.com",
+        "www.shop.example.com"
+      ],
+      "upstream": "shop.api",
+      "workload": "shop.default"
+    },
+    {
+      "name": "blog._default",
+      "path_prefix": "/",
+      "hosts": [
+        "blog.example.com"
+      ],
+      "upstream": "blog.web",
+      "workload": "blog.default"
+    }
+  ],
+  "default_workload": "unmatched",
+  "unmatched_route": "reject"
+}

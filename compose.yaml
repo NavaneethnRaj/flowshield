@@ -1,4 +1,5 @@
-# FlowShield development environment: gateway (Phase 2), simulation and observability (Phase 1).
+# FlowShield development environment: gateway (Phase 2), control plane (Phase 5),
+# simulation and observability (Phase 1).
 #
 #   make dev                       # creates .env with random secrets if missing, then starts
 #   docker compose up --build -d   # equivalent once .env exists
@@ -6,6 +7,8 @@
 # Profiles:  loadtest → k6   ·   db → PostgreSQL for database workload simulation
 # Published ports bind to 127.0.0.1 by default. The demo backend is NOT published: clients
 # reach it only through the gateway (http://127.0.0.1:8080) or from internal networks.
+# The control plane API is published on 127.0.0.1:8090 only (management access);
+# its PostgreSQL is reachable only from the control plane (network cp-data).
 
 name: flowshield
 
@@ -56,8 +59,16 @@ services:
       FLOWSHIELD_QUEUE_MAX_WAIT: ${GATEWAY_QUEUE_MAX_WAIT:-}
       FLOWSHIELD_CIRCUIT_BREAKER: ${GATEWAY_CIRCUIT_BREAKER:-}
       GOMEMLIMIT: ${GATEWAY_GOMEMLIMIT:-200MiB}
-    secrets: [gateway_admin_token]
-    volumes: ["./configs:/etc/flowshield:ro"]
+      # Phase 5: configuration pull from the control plane. Empty URL = standalone (local configuration).
+      # With a URL, the local upstream above is only the bootstrap configuration until the first snapshot,
+      # and the last-known-good snapshot in the gateway-state volume survives restarts.
+      FLOWSHIELD_CONTROL_PLANE_URL: ${GATEWAY_CONTROL_PLANE_URL:-}
+      FLOWSHIELD_CONTROL_PLANE_TOKEN_FILE: /run/secrets/cp_gateway_token
+      FLOWSHIELD_GATEWAY_INSTANCE_ID: ${GATEWAY_INSTANCE_ID:-gateway-1}
+      FLOWSHIELD_CONFIG_POLL_INTERVAL: ${GATEWAY_CONFIG_POLL_INTERVAL:-}
+      FLOWSHIELD_CONFIG_CACHE_FILE: /var/lib/flowshield/last-known-good.json
+    secrets: [gateway_admin_token, cp_gateway_token]
+    volumes: ["./configs:/etc/flowshield:ro", "gateway-state:/var/lib/flowshield"]
     ports: ["${GATEWAY_HOST_BIND:-127.0.0.1}:${GATEWAY_HOST_PORT:-8080}:8080"]   # admin port 8081 is never published
     healthcheck:
       test: ["CMD", "/usr/local/bin/flowshield-gateway", "healthcheck"]
@@ -68,7 +79,84 @@ services:
     deploy:
       resources:
         limits: { cpus: "${GATEWAY_CPU_LIMIT:-2}", memory: "${GATEWAY_MEMORY_LIMIT:-256m}" }
-    networks: [edge, app-internal, observability]
+    networks: [edge, app-internal, observability, management]
+
+  # ---- control plane (Phase 5) ----------------------------------------------------
+  control-plane-db:
+    image: postgres:17.12-alpine3.25
+    <<: *logging
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      POSTGRES_USER: flowshield_cp
+      POSTGRES_DB: flowshield_cp
+      POSTGRES_PASSWORD_FILE: /run/secrets/cp_db_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [cp_db_password]
+    volumes: ["cpdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flowshield_cp -d flowshield_cp"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits: { cpus: "${CP_DB_CPU_LIMIT:-1}", memory: "${CP_DB_MEMORY_LIMIT:-512m}" }
+    networks: [cp-data]
+
+  # Explicit, one-shot schema migration (alembic upgrade head) and idempotent
+  # bootstrap (first administrator, development gateway credential). The
+  # control plane starts only after it has completed successfully.
+  control-plane-migrate:
+    build:
+      context: ./control-plane
+      target: runtime
+    image: flowshield-control-plane:dev
+    <<: [*hardening, *logging]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    restart: "no"
+    depends_on:
+      control-plane-db: { condition: service_healthy }
+    environment: &cp-env
+      CP_ENV: ${CP_ENV:-development}
+      CP_DB_HOST: control-plane-db
+      CP_DB_PASSWORD_FILE: /run/secrets/cp_db_password
+      CP_BOOTSTRAP_ADMIN_USERNAME: ${CP_ADMIN_USERNAME:-admin}
+      CP_BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/cp_admin_password
+      CP_BOOTSTRAP_GATEWAY_NAME: ${CP_GATEWAY_NAME:-dev-gateway}
+      CP_BOOTSTRAP_GATEWAY_TOKEN_FILE: /run/secrets/cp_gateway_token
+      CP_ALLOWED_UPSTREAM_HOSTS: ${CP_ALLOWED_UPSTREAM_HOSTS:-demo-backend}
+      CP_ALLOWED_CLIENT_CIDRS: ${CP_ALLOWED_CLIENT_CIDRS:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7}
+      CP_SESSION_TTL_MINUTES: ${CP_SESSION_TTL_MINUTES:-480}
+    secrets: [cp_db_password, cp_admin_password, cp_gateway_token]
+    entrypoint: ["sh", "-c", "alembic upgrade head && python -m flowshield_cp.cli bootstrap"]
+    networks: [cp-data]
+
+  control-plane:
+    image: flowshield-control-plane:dev
+    <<: [*hardening, *logging]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    restart: unless-stopped
+    stop_grace_period: 15s
+    depends_on:
+      control-plane-db: { condition: service_healthy }
+      control-plane-migrate: { condition: service_completed_successfully }
+    environment: *cp-env
+    secrets: [cp_db_password, cp_admin_password, cp_gateway_token]
+    ports: ["127.0.0.1:${CP_HOST_PORT:-8090}:8090"]   # management API: loopback only
+    healthcheck:
+      test: ["CMD", "python", "-m", "flowshield_cp.cli", "health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits: { cpus: "${CP_CPU_LIMIT:-1}", memory: "${CP_MEMORY_LIMIT:-384m}" }
+    networks: [management, cp-data, dev-access]
 
   demo-backend:
     build:
@@ -244,13 +332,23 @@ networks:
   app-internal: { internal: true }   # upstream traffic (gateway → backend; k6 → gateway/backend)
   observability: { internal: true }  # Prometheus scraping, Grafana → Prometheus
   data: { internal: true }           # backend → PostgreSQL
-  dev-access: {}                     # only to publish 127.0.0.1 ports for Prometheus/Grafana
+  dev-access: {}                     # only to publish 127.0.0.1 ports (Prometheus, Grafana, control plane)
+  management: { internal: true }     # gateway → control plane (configuration pull)
+  cp-data: { internal: true }        # control plane → its PostgreSQL
 
-secrets:
+secrets:                                # all generated by scripts/init-env.sh (git-ignored)
   gateway_admin_token:
-    file: ./secrets/gateway_admin_token   # generated by scripts/init-env.sh (git-ignored)
+    file: ./secrets/gateway_admin_token
+  cp_db_password:
+    file: ./secrets/cp_db_password
+  cp_admin_password:
+    file: ./secrets/cp_admin_password    # initial control-plane administrator (CP_ADMIN_USERNAME)
+  cp_gateway_token:
+    file: ./secrets/cp_gateway_token     # development gateway credential (gateway + bootstrap)
 
 volumes:
   promdata:
   grafanadata:
   pgdata:
+  cpdata:          # control-plane PostgreSQL
+  gateway-state:   # gateway last-known-good configuration

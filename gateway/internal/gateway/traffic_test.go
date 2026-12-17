@@ -143,8 +143,9 @@ func TestClassificationTemplatesHostsHeadersAndDefault(t *testing.T) {
 		{"GET", "/api/events/42/seats", "", nil, "prefix"}, // template is exact
 		{"POST", "/api/events/42", "", nil, "prefix"},      // method filter
 		{"GET", "/api/events/42", "", map[string]string{"X-Tier": "partner"}, "event-partner"},
-		{"GET", "/api/x", "SHOP.example.com:8080", nil, "shop"}, // host, case and port
-		{"GET", "/files", "", nil, "files"},                     // catch-all: zero segments
+		{"GET", "/api/x", "SHOP.example.com:8080", nil, "shop"},    // host, case and port
+		{"GET", "/api/events/42", "shop.example.com", nil, "shop"}, // virtual host beats a longer host-less path
+		{"GET", "/files", "", nil, "files"},                        // catch-all: zero segments
 		{"GET", "/files/a/b/c", "", nil, "files"},
 		{"GET", "/elsewhere", "", nil, "default"},
 		{"GET", "/x/../api/events/7", "", nil, "event"}, // cleaned path
@@ -158,7 +159,7 @@ func TestClassificationTemplatesHostsHeadersAndDefault(t *testing.T) {
 		for k, v := range c.hdr {
 			req.Header.Set(k, v)
 		}
-		if got := g.classifier.classify(req).Name; got != c.want {
+		if got := g.snap().classifier.classify(req).Name; got != c.want {
 			t.Errorf("%s %s host=%q %v: got route %q, want %q", c.method, c.path, c.host, c.hdr, got, c.want)
 		}
 	}
@@ -167,7 +168,7 @@ func TestClassificationTemplatesHostsHeadersAndDefault(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/events/42", nil)
 	req.RemoteAddr = "203.0.113.9:5555"
 	req.Header.Set("X-Tier", "partner")
-	if got := g.classifier.classify(req).Name; got != "event" {
+	if got := g.snap().classifier.classify(req).Name; got != "event" {
 		t.Fatalf("spoofed header from an untrusted peer selected %q", got)
 	}
 	// Unbounded paths never become metric labels: only route names do.
@@ -204,7 +205,7 @@ func TestSharedBudgetEnforcedAcrossRoutesAndWorkloads(t *testing.T) {
 	asyncGet(t, g.url+"/write/block", out) // 2 units
 	asyncGet(t, g.url+"/read/block", out)  // 1 unit
 	asyncGet(t, g.url+"/read/block", out)  // 1 unit → budget full (4/4)
-	waitFor(t, func() bool { return g.budgets[0].Limiter.InFlight() == 4 })
+	waitFor(t, func() bool { return g.snap().budgets[0].Limiter.InFlight() == 4 })
 	if code, reason := status(t, g.url+"/read/x"); code != 503 || reason != "concurrency_limit" {
 		t.Fatalf("budget must reject reads: %d %s", code, reason)
 	}
@@ -214,7 +215,7 @@ func TestSharedBudgetEnforcedAcrossRoutesAndWorkloads(t *testing.T) {
 	if code, _ := status(t, g.url+"/other"); code != 200 {
 		t.Fatalf("traffic outside the budget is unaffected: %d", code)
 	}
-	if g.routes[0].Limiter.InFlight()+g.routes[1].Limiter.InFlight() != 3 {
+	if g.snap().routes[0].Limiter.InFlight()+g.snap().routes[1].Limiter.InFlight() != 3 {
 		t.Fatal("rejected requests must roll back route permits")
 	}
 	close(up.release)
@@ -223,7 +224,9 @@ func TestSharedBudgetEnforcedAcrossRoutesAndWorkloads(t *testing.T) {
 			t.Fatalf("held request: %d", c)
 		}
 	}
-	waitFor(t, func() bool { return g.budgets[0].Limiter.InFlight() == 0 && g.upstreams[0].Limiter.InFlight() == 0 })
+	waitFor(t, func() bool {
+		return g.snap().budgets[0].Limiter.InFlight() == 0 && g.snap().upstreams[0].Limiter.InFlight() == 0
+	})
 	terminalBalanced(t, g)
 }
 
@@ -323,7 +326,7 @@ func TestQueueOverflowTimeoutAndCancellation(t *testing.T) {
 			t.Errorf("missing %s", want)
 		}
 	}
-	if g.upstreams[0].Limiter.InFlight() != 1 {
+	if g.snap().upstreams[0].Limiter.InFlight() != 1 {
 		t.Fatal("only the blocked request holds a permit")
 	}
 }
@@ -503,7 +506,7 @@ func TestCircuitOpensFastFailsAndRecovers(t *testing.T) {
 	// Gateway-side rejections are not upstream failures and the limit counters show the difference.
 	failing.Store(false)
 	// Half-open: two successful trials close the circuit.
-	waitFor(t, func() bool { status(t, g.url+"/"); return g.upstreams[0].Breaker.State().String() == "closed" })
+	waitFor(t, func() bool { status(t, g.url+"/"); return g.snap().upstreams[0].Breaker.State().String() == "closed" })
 	_, body := adminDo(t, g, "GET", "/circuits")
 	if !strings.Contains(body, `"state":"closed"`) || !strings.Contains(body, "half_open_trials_succeeded") {
 		t.Fatalf("circuit must close after successful trials: %s", body)
@@ -555,7 +558,7 @@ func TestCircuitManualControlAndQueuedRejection(t *testing.T) {
 		t.Fatal("control endpoints require the admin token")
 	}
 	adminDo(t, g, "POST", "/circuits/default/reset")
-	if g.upstreams[0].Breaker.State().String() != "closed" {
+	if g.snap().upstreams[0].Breaker.State().String() != "closed" {
 		t.Fatal("manual reset must close")
 	}
 }
@@ -582,7 +585,7 @@ func TestLocalRejectionsDoNotTripCircuit(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		status(t, g.url+"/x") // 503 concurrency_limit: local load shedding
 	}
-	if s := g.upstreams[0].Breaker.State(); s.String() != "closed" {
+	if s := g.snap().upstreams[0].Breaker.State(); s.String() != "closed" {
 		t.Fatalf("load shedding must never open the circuit, state %v", s)
 	}
 }
@@ -621,7 +624,7 @@ func TestLongLivedStreamsUseStreamSlotsAndMaxDuration(t *testing.T) {
 		t.Fatalf("third stream: %d %s", code, reason)
 	}
 	// Streams do not hold the (limit 1) upstream concurrency permit.
-	if g.upstreams[0].Limiter.InFlight() != 0 {
+	if g.snap().upstreams[0].Limiter.InFlight() != 0 {
 		t.Fatal("streams must not consume concurrency permits")
 	}
 	start := time.Now()
@@ -632,9 +635,9 @@ func TestLongLivedStreamsUseStreamSlotsAndMaxDuration(t *testing.T) {
 	}
 	io.Copy(io.Discard, r2.Body)
 	r2.Body.Close()
-	waitFor(t, func() bool { return g.workloads[0].Streams.InFlight() == 0 })
+	waitFor(t, func() bool { return g.snap().workloads[0].Streams.InFlight() == 0 })
 	// Long-lived requests never feed the adaptive controllers.
-	if s := g.upstreams[0].Controller.Snapshot(); s.LastWindow.Samples != 0 {
+	if s := g.snap().upstreams[0].Controller.Snapshot(); s.LastWindow.Samples != 0 {
 		t.Fatalf("stream durations must not be latency samples: %+v", s.LastWindow)
 	}
 }
@@ -699,10 +702,10 @@ func TestNoLeaksUnderMixedChaos(t *testing.T) {
 	}
 	wg.Wait()
 	waitFor(t, func() bool {
-		return g.upstreams[0].Limiter.InFlight() == 0 && g.budgets[0].Limiter.InFlight() == 0 &&
-			g.routes[0].Limiter.InFlight() == 0 && g.sched.Waiting() == 0
+		return g.snap().upstreams[0].Limiter.InFlight() == 0 && g.snap().budgets[0].Limiter.InFlight() == 0 &&
+			g.snap().routes[0].Limiter.InFlight() == 0 && g.sched.Waiting() == 0
 	})
-	for _, wl := range g.workloads {
+	for _, wl := range g.snap().workloads {
 		if wl.Limiter != nil && wl.Limiter.InFlight() != 0 {
 			t.Fatal("workload permit leaked")
 		}

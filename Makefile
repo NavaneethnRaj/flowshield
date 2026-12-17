@@ -32,6 +32,7 @@ dev: .env ## Build and start the development environment (waits until healthy)
 	@echo "Gateway:    http://127.0.0.1:$$(grep -E '^GATEWAY_HOST_PORT=' .env | cut -d= -f2 || echo 8080)  → demo-backend"
 	@echo "Grafana:    http://127.0.0.1:$$(grep -E '^GRAFANA_HOST_PORT=' .env | cut -d= -f2 || echo 3001)  (user: admin, password: GRAFANA_ADMIN_PASSWORD in .env)"
 	@echo "Prometheus: http://127.0.0.1:$$(grep -E '^PROMETHEUS_HOST_PORT=' .env | cut -d= -f2 || echo 9090)"
+	@echo "Control plane API: http://127.0.0.1:$$(grep -E '^CP_HOST_PORT=' .env | cut -d= -f2 || echo 8090)/api/docs  (user: admin, password: secrets/cp_admin_password)"
 
 .PHONY: dev-db
 dev-db: .env ## Start the environment with PostgreSQL and the backend in postgres mode
@@ -60,12 +61,43 @@ ps: ## Show service status
 # ---- tests -------------------------------------------------------------------
 
 .PHONY: test
-test: test-gateway test-unit test-config docs-check ## Gateway (race) + backend tests, lint, compose validation, docs check
+test: test-gateway test-unit test-control-plane test-config docs-check ## Gateway (race), backend, control plane (PostgreSQL), compose, docs
 
 .PHONY: test-gateway
 test-gateway: ## Gateway: gofmt, go vet, go test -race (in the Go build image)
-	docker build -q --target test -t flowshield-gateway:test gateway >/dev/null
+	docker build -q --build-context schema=configs/schema --target test -t flowshield-gateway:test gateway >/dev/null
 	docker run --rm flowshield-gateway:test
+
+CP_TEST_PG := flowshield-cp-test-pg
+CP_TEST_NET := flowshield-cp-test
+
+.PHONY: test-control-plane
+test-control-plane: ## Control plane: ruff + pytest against a throwaway PostgreSQL (migrations, RBAC, lifecycle, distribution)
+	docker build -q --build-context schema=configs/schema --target test -t flowshield-control-plane:test control-plane >/dev/null
+	@scripts/cp-test-db.sh down
+	scripts/cp-test-db.sh up
+	docker run --rm --network $(CP_TEST_NET) -e CP_TEST_DATABASE_URL=postgresql+psycopg://cp:cp-test@$(CP_TEST_PG):5432/cp \
+	  flowshield-control-plane:test; rc=$$?; scripts/cp-test-db.sh down; exit $$rc
+
+.PHONY: test-cp-integration
+test-cp-integration: ## Phase 5: control plane + gateway integration and failure tests in Docker (~4 min)
+	scripts/control-plane-test.sh
+
+.PHONY: cp-migrate
+cp-migrate: .env ## Run control-plane database migrations (alembic upgrade head) through Docker
+	$(COMPOSE) run --rm control-plane-migrate
+
+.PHONY: schema
+schema: ## Regenerate the shared snapshot JSON Schema (configs/schema/v1) from the control plane models
+	docker build -q --target deps -t flowshield-control-plane:deps control-plane >/dev/null
+	docker run --rm -u "$(HOST_UID):$(HOST_GID)" -v "$(CURDIR)/control-plane/src:/app/src:ro" -v "$(CURDIR)/configs/schema:/schema" \
+	  -e PYTHONPATH=/app/src flowshield-control-plane:deps /opt/venv/bin/python -m flowshield_cp.cli export-schema /schema/v1/gateway-snapshot.schema.json
+
+.PHONY: cp-openapi
+cp-openapi: ## Regenerate docs/api/control-plane.openapi.json
+	docker build -q --target deps -t flowshield-control-plane:deps control-plane >/dev/null
+	docker run --rm -u "$(HOST_UID):$(HOST_GID)" -v "$(CURDIR)/control-plane/src:/app/src:ro" -v "$(CURDIR)/docs/api:/out" \
+	  -e PYTHONPATH=/app/src flowshield-control-plane:deps /opt/venv/bin/python -m flowshield_cp.cli export-openapi /out/control-plane.openapi.json
 
 .PHONY: bench-gateway
 bench-gateway: ## Gateway in-process microbenchmarks (direct vs through gateway, classifier), 4 CPUs
@@ -136,6 +168,13 @@ fault-clear: ## Clear all injected faults
 .PHONY: backend-reset
 backend-reset: ## Clear faults and reset booking inventory
 	@$(BACKEND_CLI) reset
+
+.PHONY: cp-lock
+cp-lock: ## Re-generate hash-pinned control plane requirements
+	docker run --rm -u "$(HOST_UID):$(HOST_GID)" -e HOME=/tmp -v "$(CURDIR)/control-plane:/w" -w /w $(PYTHON_IMAGE) sh -c '\
+	  python -m venv /tmp/v && /tmp/v/bin/pip -q install pip-tools && \
+	  /tmp/v/bin/pip-compile -q --generate-hashes --allow-unsafe --strip-extras -o requirements.txt requirements.in && \
+	  /tmp/v/bin/pip-compile -q --generate-hashes --allow-unsafe --strip-extras -o requirements-dev.txt requirements-dev.in'
 
 .PHONY: lock
 lock: ## Re-generate hash-pinned demo backend requirements

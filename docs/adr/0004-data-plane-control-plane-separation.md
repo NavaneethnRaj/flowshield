@@ -1,6 +1,6 @@
 # ADR-0004: Data plane / control plane separation
 
-- Status: Accepted
+- Status: Accepted (refined by ADR-0017)
 - Date: 2026-12-16
 - Phase: 0
 

@@ -1,0 +1,18 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ],
+  "workloads": [
+    {
+      "name": "w",
+      "admission": "queue",
+      "queue": {
+        "max_length": 200000,
+        "max_wait": "1s"
+      }
+    }
+  ]
+}

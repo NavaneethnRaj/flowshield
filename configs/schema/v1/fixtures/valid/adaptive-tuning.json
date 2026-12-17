@@ -1,0 +1,63 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000",
+      "concurrency": {
+        "algorithm": "aimd",
+        "mode": "observe",
+        "initial_limit": 10,
+        "min_limit": 1,
+        "max_limit": 500,
+        "latency_target": "1s",
+        "latency_percentile": 0.95,
+        "max_error_ratio": 0.1,
+        "min_samples": 30,
+        "min_duration": "500ms",
+        "max_duration": "5s",
+        "cooldown": "2s",
+        "stale_after": "30s",
+        "idle_reset_after": "10m",
+        "aimd": {
+          "increase": 2,
+          "decrease_factor": 0.8,
+          "utilization_threshold": 0.7,
+          "increase_after_windows": 2
+        },
+        "gradient": {
+          "tolerance": 2,
+          "smoothing": 0.3,
+          "min_gradient": 0.5,
+          "max_increase_ratio": 0.2,
+          "baseline_up_alpha": 0.05,
+          "baseline_down_alpha": 0.5,
+          "decrease_factor": 0.85
+        }
+      }
+    }
+  ],
+  "budgets": [
+    {
+      "name": "pool",
+      "concurrency": {
+        "algorithm": "gradient",
+        "max_limit": 50
+      }
+    }
+  ],
+  "workloads": [
+    {
+      "name": "default",
+      "budgets": [
+        {
+          "name": "pool",
+          "cost": 5
+        }
+      ],
+      "concurrency": {
+        "algorithm": "gradient",
+        "max_limit": 100
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ],
+  "routes": [
+    {
+      "name": "r",
+      "path_prefix": "/",
+      "upstream": "app",
+      "max_request_body_bytes": "2GiB"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ],
+  "routes": [
+    {
+      "name": "r",
+      "path": "/{a-b}",
+      "upstream": "app"
+    }
+  ]
+}

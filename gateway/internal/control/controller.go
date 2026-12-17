@@ -77,7 +77,14 @@ func New(scope string, cfg config.ConcurrencyConfig, limiter *admission.Limiter,
 	return c
 }
 
-func (c *Controller) Scope() string               { return c.scope }
+func (c *Controller) Scope() string { return c.scope }
+
+// Config returns the controller's current configuration.
+func (c *Controller) Config() config.ConcurrencyConfig {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cfg
+}
 func (c *Controller) Limiter() *admission.Limiter { return c.limiter }
 
 // enforce applies the right limit to the limiter for the operating mode.

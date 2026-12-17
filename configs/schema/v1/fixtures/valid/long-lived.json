@@ -1,0 +1,28 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ],
+  "workloads": [
+    {
+      "name": "streams",
+      "long_lived": {
+        "max_streams": 100,
+        "max_duration": "30m"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "name": "events",
+      "path_prefix": "/stream/",
+      "workload": "streams",
+      "upstream": "app",
+      "max_request_body_bytes": "1MiB"
+    }
+  ],
+  "default_workload": "default",
+  "unmatched_route": "default"
+}

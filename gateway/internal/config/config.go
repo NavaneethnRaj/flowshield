@@ -37,7 +37,39 @@ type Config struct {
 	Security  SecurityConfig   `yaml:"security" json:"security"`
 	Logging   LoggingConfig    `yaml:"logging" json:"logging"`
 	RequestID RequestIDConfig  `yaml:"request_id" json:"request_id"`
+	// UnmatchedRoute: what happens to a request no route matches. "default"
+	// (or empty) forwards it to the first upstream with the default workload;
+	// "reject" answers 404 no_route (multi-application gateways, Phase 5).
+	UnmatchedRoute string `yaml:"unmatched_route" json:"unmatched_route,omitempty"`
+	// ControlPlane enables configuration pull from the control plane (Phase 5).
+	ControlPlane ControlPlaneConfig `yaml:"control_plane" json:"control_plane"`
 }
+
+// Values of Config.UnmatchedRoute.
+const (
+	UnmatchedDefault = "default"
+	UnmatchedReject  = "reject"
+)
+
+// ControlPlaneConfig: where and how the gateway pulls its routing
+// configuration. Empty URL: standalone (local configuration only).
+type ControlPlaneConfig struct {
+	URL string `yaml:"url" json:"url,omitempty"`
+	// Token authenticates this gateway (per-gateway credential). Only from
+	// the environment or a file, never inline YAML.
+	TokenFile    string        `yaml:"token_file" json:"token_file,omitempty"`
+	Token        string        `yaml:"-" json:"-"`
+	CAFile       string        `yaml:"ca_file" json:"ca_file,omitempty"`
+	InstanceID   string        `yaml:"instance_id" json:"instance_id,omitempty"` // default: hostname
+	PollInterval time.Duration `yaml:"poll_interval" json:"poll_interval,omitempty"`
+	Timeout      time.Duration `yaml:"timeout" json:"timeout,omitempty"`
+	// CacheFile persists the last applied (last-known-good) snapshot so the
+	// gateway can restart without the control plane. Empty: no persistence.
+	CacheFile string `yaml:"cache_file" json:"cache_file,omitempty"`
+}
+
+// Enabled reports whether control-plane synchronisation is configured.
+func (c ControlPlaneConfig) Enabled() bool { return c.URL != "" }
 
 type ServerConfig struct {
 	Listen            string        `yaml:"listen" json:"listen"`

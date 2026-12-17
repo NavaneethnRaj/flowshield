@@ -28,6 +28,9 @@ const (
 	ReasonCircuitOpen       Reason = "circuit_open"
 	ReasonClientRateLimited Reason = "client_rate_limited"
 	ReasonStreamLimit       Reason = "stream_limit"
+	// Phase 5
+	ReasonNotConfigured Reason = "not_configured" // cold start without a valid configuration (fail closed)
+	ReasonNoRoute       Reason = "no_route"       // no route matched and unmatched_route is "reject"
 )
 
 // UpstreamErrorKind is a closed enumeration for upstream failures.
@@ -58,6 +61,8 @@ var reasonStatus = map[Reason]int{
 	ReasonUpgradeUnsupported: http.StatusNotImplemented,
 	ReasonShuttingDown:       http.StatusServiceUnavailable,
 	ReasonQueueFull:          http.StatusServiceUnavailable,
+	ReasonNotConfigured:      http.StatusServiceUnavailable,
+	ReasonNoRoute:            http.StatusNotFound,
 	ReasonQueueTimeout:       http.StatusServiceUnavailable,
 	ReasonDeadlineExceeded:   http.StatusServiceUnavailable,
 	ReasonCircuitOpen:        http.StatusServiceUnavailable,

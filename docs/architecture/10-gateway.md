@@ -1,6 +1,6 @@
 # 10 — Gateway (Data Plane) Reference: Phase 2
 
-Status: **Implemented (Phase 2)** · Last reviewed: 2026-12-16
+Status: **Implemented (Phase 2; configuration reload and control-plane sync added in Phase 5, §10)** · Last reviewed: 2026-12-17
 
 The FlowShield gateway is a Go reverse proxy (`gateway/`) with foundational
 admission control. This document describes what it does, which protocols it
@@ -157,7 +157,7 @@ The complete annotated file format is [`configs/gateway.example.yaml`](../../con
 
 | Situation | Behaviour |
 |---|---|
-| Invalid configuration | Refuse to start (exit 2), all errors listed |
+| Invalid configuration | Refuse to start (exit 2), all errors listed. An invalid *remote* snapshot is rejected and the active configuration kept (§10) |
 | Upstream refuses connections | `502 upstream_connect`; permit released |
 | No response headers within `response_header_timeout` / overall `request_timeout` | `504 upstream_timeout`; upstream request cancelled |
 | Upstream TLS failure | `502 upstream_tls` |
@@ -166,3 +166,78 @@ The complete annotated file format is [`configs/gateway.example.yaml`](../../con
 | Limits reached | Immediate 503 / 429 with reason; never queued (Phase 2) |
 | SIGTERM | `/readyz` → 503; optional `shutdown_delay`; stop accepting; drain in-flight up to `shutdown_timeout`; then force-close |
 | Retries | FlowShield never retries. Go's `http.Transport` may transparently re-send a request **only** when a pooled keep-alive connection turns out to be dead *before any byte of the request was written* (so the upstream cannot have received it), and only if Go considers it replayable: method `GET`/`HEAD`/`OPTIONS` (or any method carrying an `Idempotency-Key` / `X-Idempotency-Key` header) **and** no request body (proxied bodies are not rewindable). Requests with bodies are never re-sent, and a request the upstream may have received is never re-sent (test `TestNonIdempotentRequestIsNeverReplayed`) |
+
+## 10. Configuration reload and control-plane synchronisation (Phase 5)
+
+Decisions: [ADR-0017](../adr/0017-configuration-distribution-and-hot-reload.md). Control-plane
+side: [04 — Control plane](04-control-plane.md).
+
+**Split.** The configuration is split in two:
+- *Local* (environment or file, fixed for the process): listeners, admin, TLS, `security`,
+  `logging`, `request_id`, global rate limit, queue, stream and client-table ceilings.
+- *Routing* (replaceable at run time): `upstreams`, `routes`, `workloads`, `policies`, `budgets`,
+  `limits.default_workload`, `unmatched_route`.
+
+A remote snapshot replaces only the routing part and is validated together with the local part.
+
+**Snapshot swap.** Every object derived from routing lives in an immutable snapshot:
+- upstreams with their proxies and pools;
+- routes and the classifier;
+- workloads, budgets, controllers, limiters, buckets, breakers and client tables.
+
+`Gateway.Apply` builds the next snapshot off the request path and stores it with one atomic
+pointer write. A request loads the pointer once. Objects whose identity is unchanged are reused,
+so in-flight counts, learned limits, breaker state and pools survive the reload (table in
+ADR-0017 §4). A workload removed by a reload keeps serving its queued waiters from a *retired*
+queue.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FLOWSHIELD_CONTROL_PLANE_URL` | (empty: standalone) | Control plane base URL; `https` required outside development mode |
+| `FLOWSHIELD_CONTROL_PLANE_TOKEN` / `_TOKEN_FILE` | — | Gateway credential (`fsg_…`), at least 16 characters; the file is preferred |
+| `FLOWSHIELD_CONTROL_PLANE_CA_FILE` | — | Private CA for the control plane certificate |
+| `FLOWSHIELD_GATEWAY_INSTANCE_ID` | hostname | Instance identity reported to the control plane |
+| `FLOWSHIELD_CONFIG_POLL_INTERVAL` | `10s` | Poll period (±10 % jitter); [1s, 1h] |
+| `FLOWSHIELD_CONFIG_CACHE_FILE` | — | Last-known-good snapshot file (written atomically, mode 0600) |
+| `FLOWSHIELD_UNMATCHED_ROUTE` | `default` | `reject`: unmatched requests get `404 no_route` |
+
+With a control plane configured, outside development mode, `FLOWSHIELD_ALLOWED_UPSTREAM_HOSTS`
+is mandatory. A local upstream (`FLOWSHIELD_UPSTREAM_URL`) is optional and serves as the
+bootstrap configuration.
+
+**Startup order:**
+1. A valid last-known-good cache.
+2. Otherwise the local upstream, if configured.
+3. Otherwise **no configuration**: `503 not_configured` for every request, `/readyz` →
+   `503 {"status":"not_configured"}`, `flowshield_configured 0`. The gateway fails closed until
+   a valid snapshot arrives.
+
+**New rejection reasons:**
+
+| Reason | Status | When |
+|---|---|---|
+| `not_configured` | 503 (+`Retry-After: 5`) | No valid routing configuration yet |
+| `no_route` | 404 | No route matched and `unmatched_route: reject` |
+
+**Admin endpoint.** `GET /config` (token) returns the active `{source, revision, hash,
+applied_at, applications}` and the synchroniser status: registered, last attempt or success,
+consecutive failures, last error, last seen and last rejected revision, next poll.
+
+**Metrics:**
+
+| Metric | Meaning |
+|---|---|
+| `flowshield_config_reloads_total{source,result}` | `applied` / `rejected` per source (`local`, `cache`, `control_plane`) |
+| `flowshield_config_sync_total{result}` | `updated`, `not_modified`, `error`, `invalid` |
+| `flowshield_config_sync_last_success_timestamp_seconds` | Last successful poll |
+| `flowshield_config_last_applied_timestamp_seconds` | When the active configuration was applied |
+| `flowshield_config_active_info{source,revision}` | Active revision (value 1) |
+| `flowshield_configured` | 0 while failing closed |
+
+**Route precedence change.** Routes with host conditions now rank before host-less routes
+(virtual hosts), then by path specificity (ADR-0017 §6).
+
+**Dial-time guard.** A connection to a resolved link-local address (169.254.0.0/16, fe80::/10) is
+refused unless `allow_link_local_upstreams` is set. This covers allowed host names that resolve
+to cloud metadata addresses.
+

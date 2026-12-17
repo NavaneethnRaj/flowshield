@@ -29,12 +29,29 @@ make clean      # also delete named volumes (Prometheus, Grafana, PostgreSQL dat
 `docker compose up --build -d` works as well once `.env` exists. It refuses to start
 without `.env` because the secrets have no defaults. Create it with `scripts/init-env.sh`
 (random secrets, mode 600) or by copying `.env.example` and filling in the three secrets.
+`scripts/init-env.sh` also creates the file secrets in `secrets/`:
+- `gateway_admin_token`;
+- `cp_db_password`;
+- `cp_admin_password` (control-plane administrator `admin`);
+- `cp_gateway_token` (development gateway credential).
 
 | URL (host) | Service | Credentials |
 |---|---|---|
 | <http://127.0.0.1:8080> | **FlowShield gateway** → demo backend (adaptive gradient limit, bounds 2..256; see `GATEWAY_CONCURRENCY_*` in `.env`) | none |
 | <http://127.0.0.1:3001> | Grafana, dashboard **FlowShield › Demo backend (baseline)** | `admin` / `GRAFANA_ADMIN_PASSWORD` from `.env` |
 | <http://127.0.0.1:9090> | Prometheus | none (bound to localhost) |
+| <http://127.0.0.1:8090/api/docs> | **Control plane API** (OpenAPI UI) | `admin` / `secrets/cp_admin_password` |
+
+The Compose gateway is standalone by default. To have it pull its configuration from the control
+plane:
+
+```bash
+GATEWAY_CONTROL_PLANE_URL=http://control-plane:8090 docker compose up -d --wait gateway
+```
+
+The full walkthrough is [`docs/integration/control-plane.md`](docs/integration/control-plane.md).
+The control-plane database (`control-plane-db`) is separate from the demo backend's optional
+`postgres` (profile `db`), and is reachable only from the control plane.
 
 The demo backend has **no host port**: reach it through the gateway on port 8080. The
 gateway's admin port (8081: `/metrics`, `/status`, `/livez`, `/readyz`) is internal only. Its
@@ -51,7 +68,12 @@ make dev                        # back to simulated DB mode (postgres keeps runn
 
 | Command | What it does |
 |---|---|
-| `make test` | Gateway `gofmt`/`go vet`/`go test -race`, demo backend tests and ruff, compose validation, docs check |
+| `make test` | Gateway `gofmt`/`go vet`/`go test -race`, demo backend tests and ruff, control-plane ruff + pytest (throwaway PostgreSQL), compose validation, docs check |
+| `make test-control-plane` | Control plane only: builds the test image (with the shared schema as build context), starts a throwaway PostgreSQL, runs migrations and the pytest suite |
+| `make test-cp-integration` | Phase 5 end-to-end: `scripts/control-plane-test.sh` (migrations through Docker, RBAC, publish → gateway apply, invalid configurations, rollback, k6 reload under load, control plane and database down, gateway restart from last-known-good, audit). Restores the standalone gateway at the end |
+| `make cp-migrate` | `alembic upgrade head` through the one-shot `control-plane-migrate` service |
+| `make schema` / `make cp-openapi` | Regenerate `configs/schema/v1/gateway-snapshot.schema.json` / `docs/api/control-plane.openapi.json` |
+| `make cp-lock` | Re-generate hash-pinned control-plane requirements |
 | `make test-gateway` / `make bench-gateway` | Gateway race tests only / in-process overhead microbenchmarks |
 | `make test-standalone` | Builds the gateway image and verifies the documented standalone `docker run` |
 | `make compare-adaptive` | Phase 3 comparison (7 configurations × overload, degradation, recovery, capacity-shift) |
@@ -112,9 +134,18 @@ Close other heavy workloads on the host while benchmarking, and keep the default
 - Hot path: avoid allocations where measurable; benchmark with `testing.B` before optimising.
 
 ### Python (control plane)
-- Python version pinned in Dockerfile; dependencies locked.
-- `ruff` (lint + format), `mypy` (strict for new modules), `pytest`.
-- Pydantic models for all API I/O; SQLAlchemy 2.x style; Alembic for every schema change.
+- Python version pinned in the Dockerfile; dependencies hash-locked (`make cp-lock`).
+- `ruff` (including the security rules `S`), `pytest` against a real PostgreSQL (`make test-control-plane`).
+  `mypy` is not run yet (technical debt).
+- Pydantic models for all API I/O (`extra="forbid"`); SQLAlchemy 2.x style.
+- **Alembic for every schema change.** Write a new revision under `control-plane/migrations/versions`.
+  `test_models_match_migrations` fails when the models and migrations differ.
+- **Snapshot schema changes:**
+  - edit `flowshield_cp/snapshot/schema.py` and `validate.py` **and** the Go rules;
+  - add fixtures to `configs/schema/v1/fixtures`;
+  - run `make schema`.
+
+  Both test suites run the fixtures.
 
 ### TypeScript (dashboard)
 - Strict TypeScript; ESLint + Prettier; component tests with Vitest + Testing Library.
@@ -132,6 +163,15 @@ Close other heavy workloads on the host while benchmarking, and keep the default
 - Never commit `.env` files or secrets.
 
 ## 7. Debugging
+
+- **Control plane.** `make logs SERVICE=control-plane` gives one JSON line per request, with
+  actor, status and request ID. Gateway sync state and active revision:
+  `GET /api/v1/gateways/{name}` (instances: `in_sync`, `last_ack_*`). On the gateway side, use the
+  admin endpoint `/config`, with the same curl pattern as `/controllers` below.
+  - Migration status:
+    `docker compose run --rm --entrypoint alembic control-plane-migrate current`.
+  - Database shell:
+    `docker compose exec control-plane-db psql -U flowshield_cp flowshield_cp`.
 
 - Controller decisions: `docker compose exec prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=flowshield_concurrency_limit'`,
   gateway logs (`"msg":"concurrency limit changed"` with reason and signal values), or the admin

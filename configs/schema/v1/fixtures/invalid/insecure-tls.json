@@ -1,0 +1,11 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "https://app.internal",
+      "tls": {
+        "insecure_skip_verify": true
+      }
+    }
+  ]
+}

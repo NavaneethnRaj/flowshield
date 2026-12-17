@@ -15,13 +15,13 @@ import (
 // that upstream (they would otherwise wait out max_wait for nothing).
 // Called with the breaker lock held; the scheduler never calls breakers, so
 // taking its lock here cannot deadlock.
-func (g *Gateway) circuitChanged(u *Upstream) func(circuit.Event) {
+func (g *Gateway) circuitChanged(upstream string) func(circuit.Event) {
 	return func(e circuit.Event) {
 		g.metrics.CircuitTransitions.WithLabelValues(e.Name, e.From, e.To, e.Reason).Inc()
 		g.log.Warn("circuit state changed", "upstream", e.Name, "from", e.From, "to", e.To, "reason", e.Reason,
 			"window_requests", e.Requests, "window_failures", e.Failures)
 		if e.To == circuit.Open.String() {
-			if n := g.sched.RejectWhere(func(tag any) bool { return tag == u }, errCircuitOpen); n > 0 {
+			if n := g.sched.RejectWhere(func(tag any) bool { return tag == upstream }, errCircuitOpen); n > 0 {
 				g.log.Warn("queued requests rejected: circuit open", "upstream", e.Name, "count", n)
 			}
 		}
@@ -53,7 +53,11 @@ func (g *Gateway) queueStats() []telemetry.QueueStat {
 
 func (g *Gateway) circuitStats() []telemetry.CircuitStat {
 	var out []telemetry.CircuitStat
-	for _, u := range g.upstreams {
+	sn := g.active.Load()
+	if sn == nil {
+		return nil
+	}
+	for _, u := range sn.upstreams {
 		if u.Breaker != nil {
 			out = append(out, telemetry.CircuitStat{Name: u.Name, State: int(u.Breaker.State())})
 		}
@@ -62,8 +66,12 @@ func (g *Gateway) circuitStats() []telemetry.CircuitStat {
 }
 
 func (g *Gateway) clientStats() []telemetry.ClientTableStat {
-	out := make([]telemetry.ClientTableStat, 0, len(g.clientTables))
-	for _, wl := range g.clientTables {
+	sn := g.active.Load()
+	if sn == nil {
+		return nil
+	}
+	out := make([]telemetry.ClientTableStat, 0, len(sn.clientTables))
+	for _, wl := range sn.clientTables {
 		c := wl.Clients
 		out = append(out, telemetry.ClientTableStat{Workload: wl.Name, Tracked: c.Len(), Capacity: c.Capacity(),
 			Evictions: c.Evictions(), Expired: c.Expired()})
@@ -89,7 +97,7 @@ func (g *Gateway) queuesStatus(w http.ResponseWriter, _ *http.Request) {
 // circuitsStatus: GET /circuits.
 func (g *Gateway) circuitsStatus(w http.ResponseWriter, _ *http.Request) {
 	out := []circuit.Snapshot{}
-	for _, u := range g.upstreams {
+	for _, u := range g.upstreamsNow() {
 		if u.Breaker != nil {
 			out = append(out, u.Breaker.Snapshot())
 		}
@@ -107,7 +115,7 @@ func (g *Gateway) circuitControl(action string) http.HandlerFunc {
 			return
 		}
 		name := r.PathValue("upstream")
-		for _, u := range g.upstreams {
+		for _, u := range g.upstreamsNow() {
 			if u.Name != name || u.Breaker == nil {
 				continue
 			}
@@ -123,4 +131,12 @@ func (g *Gateway) circuitControl(action string) http.HandlerFunc {
 		}
 		writeAdminJSON(w, http.StatusNotFound, map[string]string{"error": "unknown_circuit"})
 	}
+}
+
+// upstreamsNow returns the active configuration's upstreams.
+func (g *Gateway) upstreamsNow() []*Upstream {
+	if sn := g.active.Load(); sn != nil {
+		return sn.upstreams
+	}
+	return nil
 }

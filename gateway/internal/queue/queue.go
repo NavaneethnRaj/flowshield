@@ -72,9 +72,10 @@ type Scheduler struct {
 	aging    time.Duration
 	maxTotal int
 	total    int
-	waiting  atomic.Int64 // == total; read without the lock on the fast path
-	queues   []*Queue
-	vtime    float64 // stride virtual time: pass of the last grant
+	waiting  atomic.Int64      // == total; read without the lock on the fast path
+	queues   []*Queue          // queues that may hold waiters (active, or retired but not yet empty)
+	byName   map[string]*Queue // active queues (configuration reloads look them up by name)
+	vtime    float64           // stride virtual time: pass of the last grant
 	obs      Observer
 	// Starvation guard: every oldestEvery-th grant goes to the longest-waiting
 	// request whatever its priority (0 disables). Aging alone does not prevent
@@ -94,7 +95,7 @@ func New(maxTotal int, aging time.Duration, now func() time.Time, obs Observer) 
 	if aging <= 0 {
 		aging = 100 * time.Millisecond
 	}
-	return &Scheduler{now: now, aging: aging, maxTotal: maxTotal, obs: obs}
+	return &Scheduler{now: now, aging: aging, maxTotal: maxTotal, obs: obs, byName: map[string]*Queue{}}
 }
 
 // SetStarvationGuard makes every n-th grant go to the oldest waiter of any
@@ -106,33 +107,103 @@ func (s *Scheduler) SetStarvationGuard(n int) {
 }
 
 // Queue is the waiter list of one workload.
+//
+// Its configuration can change on a configuration reload (Reconfigure), so
+// it is held in an atomic pointer: the lock-free fast path reads it without
+// the scheduler lock. A queue whose workload disappears from the
+// configuration is retired: its remaining waiters are still dispatched, and
+// it leaves the scheduler once empty.
 type Queue struct {
 	s       *Scheduler
-	cfg     Config
-	stride  float64
+	p       atomic.Pointer[params]
 	pass    float64
 	waiters list.List // front = oldest
+	listed  bool      // in s.queues (guarded by s.mu)
+	retired bool      // guarded by s.mu
 
 	enqueued, granted, timedOut, cancelled, overflow, rejected atomic.Int64
 }
 
-// NewQueue registers a queue. Call before serving traffic.
-func (s *Scheduler) NewQueue(cfg Config) *Queue {
+type params struct {
+	Config
+	stride float64
+}
+
+func newParams(cfg Config) *params {
 	if cfg.Weight < 1 {
 		cfg.Weight = 1
 	}
-	q := &Queue{s: s, cfg: cfg, stride: 1 / float64(cfg.Weight)}
+	return &params{Config: cfg, stride: 1 / float64(cfg.Weight)}
+}
+
+// NewQueue registers a queue, or — when an active or retired queue of the
+// same name exists — reconfigures and returns that one, so its waiters and
+// fair-share position survive a configuration reload.
+func (s *Scheduler) NewQueue(cfg Config) *Queue {
 	s.mu.Lock()
-	s.queues = append(s.queues, q)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	q := s.byName[cfg.Name]
+	if q == nil {
+		for _, old := range s.queues {
+			if old.retired && old.Name() == cfg.Name {
+				q, old.retired = old, false
+				break
+			}
+		}
+	}
+	if q == nil {
+		q = &Queue{s: s}
+	}
+	q.p.Store(newParams(cfg))
+	s.byName[cfg.Name] = q
+	if !q.listed {
+		s.queues = append(s.queues, q)
+		q.listed = true
+	}
 	return q
 }
 
-func (q *Queue) Name() string   { return q.cfg.Name }
-func (q *Queue) Config() Config { return q.cfg }
+// RetainOnly retires every active queue whose name is not in keep (a
+// configuration reload removed its workload). Waiters already in a retired
+// queue keep waiting and are dispatched normally.
+func (s *Scheduler) RetainOnly(keep map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for name, q := range s.byName {
+		if !keep[name] {
+			delete(s.byName, name)
+			q.retired = true
+			s.unlistIfDoneLocked(q)
+		}
+	}
+}
+
+// unlistIfDoneLocked drops an empty retired queue from the dispatch list.
+func (s *Scheduler) unlistIfDoneLocked(q *Queue) {
+	if !q.retired || q.waiters.Len() > 0 || !q.listed {
+		return
+	}
+	for i, x := range s.queues {
+		if x == q {
+			s.queues = append(s.queues[:i], s.queues[i+1:]...)
+			break
+		}
+	}
+	q.listed = false
+}
+
+func (q *Queue) cfg() *params   { return q.p.Load() }
+func (q *Queue) Name() string   { return q.cfg().Name }
+func (q *Queue) Config() Config { return q.cfg().Config }
 
 // Waits reports whether requests of this queue may wait.
-func (q *Queue) Waits() bool { return q != nil && q.cfg.MaxLength > 0 && q.cfg.MaxWait > 0 }
+func (q *Queue) Waits() bool {
+	if q == nil {
+		return false
+	}
+	c := q.cfg()
+	return c.MaxLength > 0 && c.MaxWait > 0
+}
 
 type waiter struct {
 	q      *Queue
@@ -174,6 +245,7 @@ func (s *Scheduler) admit(ctx context.Context, q *Queue, claims []admission.Clai
 		return nil, nil, err
 	}
 	w := &waiter{q: q, claims: claims, tag: tag, ready: make(chan struct{}, 1)}
+	qc := q.cfg()
 
 	s.mu.Lock()
 	if s.closed {
@@ -182,12 +254,12 @@ func (s *Scheduler) admit(ctx context.Context, q *Queue, claims []admission.Clai
 	}
 	now := s.now()
 	w.enq = now
-	if q.waiters.Len() >= q.cfg.MaxLength || s.total >= s.maxTotal {
-		if !q.cfg.LIFO || q.waiters.Len() == 0 {
+	if q.waiters.Len() >= qc.MaxLength || s.total >= s.maxTotal {
+		if !qc.LIFO || q.waiters.Len() == 0 {
 			q.overflow.Add(1)
 			s.mu.Unlock()
 			if s.obs != nil {
-				s.obs.Left(q.cfg.Name, OutcomeOverflow, 0)
+				s.obs.Left(qc.Name, OutcomeOverflow, 0)
 			}
 			return nil, nil, ErrQueueFull
 		}
@@ -202,17 +274,21 @@ func (s *Scheduler) admit(ctx context.Context, q *Queue, claims []admission.Clai
 		q.pass = s.vtime // no banked credit from idle time
 	}
 	w.el = q.waiters.PushBack(w)
+	if !q.listed { // a retired queue that had emptied: a late request from the old configuration
+		s.queues = append(s.queues, q)
+		q.listed = true
+	}
 	*queued = true
 	s.total++
 	s.waiting.Add(1)
 	q.enqueued.Add(1)
 	if s.obs != nil {
-		s.obs.Enqueued(q.cfg.Name)
+		s.obs.Enqueued(qc.Name)
 	}
 	s.dispatchLocked(now)
 	s.mu.Unlock()
 
-	wait := q.cfg.MaxWait
+	wait := qc.MaxWait
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	var cause error
@@ -241,7 +317,7 @@ func (s *Scheduler) admit(ctx context.Context, q *Queue, claims []admission.Clai
 			q.timedOut.Add(1)
 		}
 		if s.obs != nil {
-			s.obs.Left(q.cfg.Name, outcome, s.now().Sub(w.enq))
+			s.obs.Left(qc.Name, outcome, s.now().Sub(w.enq))
 		}
 		return nil, nil, cause
 	}
@@ -270,6 +346,7 @@ func (s *Scheduler) removeLocked(w *waiter) {
 	w.el = nil
 	s.total--
 	s.waiting.Add(-1)
+	s.unlistIfDoneLocked(w.q)
 }
 
 // Kick hands freed capacity to waiters. Cheap when nobody waits.
@@ -301,15 +378,16 @@ func (s *Scheduler) dispatchLocked(now time.Time) {
 			if q.waiters.Len() == 0 {
 				continue
 			}
+			qc := q.cfg()
 			var w *waiter
-			if q.cfg.LIFO {
+			if qc.LIFO {
 				w = q.waiters.Back().Value.(*waiter)
 			} else {
 				w = q.waiters.Front().Value.(*waiter)
 			}
 			// Aging: promoted one level per aging interval waited (by the oldest waiter).
 			oldest := q.waiters.Front().Value.(*waiter)
-			level := q.cfg.Level - int(now.Sub(oldest.enq)/s.aging)
+			level := qc.Level - int(now.Sub(oldest.enq)/s.aging)
 			if level < 0 {
 				level = 0
 			}
@@ -340,16 +418,17 @@ func (s *Scheduler) dispatchLocked(now time.Time) {
 			}
 			p.OnRelease(s.Kick)
 			q := c.w.q
+			qc := q.cfg()
 			s.removeLocked(c.w)
 			c.w.permit = p
 			s.vtime = q.pass
-			q.pass += q.stride
+			q.pass += qc.stride
 			q.granted.Add(1)
 			s.grants++
 			c.w.ready <- struct{}{}
 			if s.obs != nil {
 				// Observer is non-blocking (atomic metrics).
-				s.obs.Left(q.cfg.Name, OutcomeGranted, now.Sub(c.w.enq))
+				s.obs.Left(qc.Name, OutcomeGranted, now.Sub(c.w.enq))
 			}
 			granted = true
 			break
@@ -366,7 +445,7 @@ func (s *Scheduler) RejectWhere(match func(tag any) bool, err error) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
-	for _, q := range s.queues {
+	for _, q := range append([]*Queue(nil), s.queues...) { // removeLocked may unlist a retired queue
 		for el := q.waiters.Front(); el != nil; {
 			next := el.Next()
 			w := el.Value.(*waiter)
@@ -376,7 +455,7 @@ func (s *Scheduler) RejectWhere(match func(tag any) bool, err error) int {
 				w.ready <- struct{}{}
 				q.rejected.Add(1)
 				if s.obs != nil {
-					s.obs.Left(q.cfg.Name, OutcomeRejected, s.now().Sub(w.enq))
+					s.obs.Left(q.Name(), OutcomeRejected, s.now().Sub(w.enq))
 				}
 				n++
 			}
@@ -412,6 +491,7 @@ type Stats struct {
 	Cancelled int64  `json:"cancelled"`
 	Overflow  int64  `json:"overflow"`
 	Rejected  int64  `json:"rejected"`
+	Retired   bool   `json:"retired,omitempty"` // removed by a reload; still dispatching its waiters
 }
 
 // Stats returns a snapshot of every queue.
@@ -420,14 +500,15 @@ func (s *Scheduler) Stats() []Stats {
 	defer s.mu.Unlock()
 	out := make([]Stats, 0, len(s.queues))
 	for _, q := range s.queues {
+		qc := q.cfg()
 		st := "fifo"
-		if q.cfg.LIFO {
+		if qc.LIFO {
 			st = "lifo"
 		}
-		out = append(out, Stats{Name: q.cfg.Name, Level: q.cfg.Level, Weight: q.cfg.Weight, Strategy: st,
-			Length: q.waiters.Len(), MaxLength: q.cfg.MaxLength, MaxWaitMS: q.cfg.MaxWait.Milliseconds(),
+		out = append(out, Stats{Name: qc.Name, Level: qc.Level, Weight: qc.Weight, Strategy: st,
+			Length: q.waiters.Len(), MaxLength: qc.MaxLength, MaxWaitMS: qc.MaxWait.Milliseconds(),
 			Enqueued: q.enqueued.Load(), Granted: q.granted.Load(), TimedOut: q.timedOut.Load(),
-			Cancelled: q.cancelled.Load(), Overflow: q.overflow.Load(), Rejected: q.rejected.Load()})
+			Cancelled: q.cancelled.Load(), Overflow: q.overflow.Load(), Rejected: q.rejected.Load(), Retired: q.retired})
 	}
 	return out
 }

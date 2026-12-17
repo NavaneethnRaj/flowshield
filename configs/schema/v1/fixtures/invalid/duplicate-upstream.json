@@ -1,0 +1,12 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    },
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ]
+}

@@ -2,12 +2,16 @@
 
 **Adaptive traffic orchestration and overload protection for any HTTP application. Self-hosted, Docker-first, no code changes.**
 
-> **Project status: Phase 3 (adaptive concurrency).**
-> The gateway runs standalone or in the development environment. It learns a concurrency limit per
-> upstream (and per route) from observed latency and failures (gradient or AIMD, or fixed if
-> configured), and publishes a passive capacity estimate with its confidence. Queues, the control
-> plane and the dashboard come in later phases. The image is built locally
-> (`flowshield-gateway:dev`); it is not published to a registry.
+> **Project status: Phase 5 (control plane) complete.**
+> - The gateway runs standalone or managed by the FastAPI control plane.
+> - It learns concurrency limits from latency and failures (gradient, AIMD or fixed).
+> - It classifies traffic into workloads with priorities, bounded queues, shared budgets, layered
+>   rate limits and circuit breakers.
+> - Configuration from the control plane is versioned, validated twice and applied atomically
+>   without dropping requests. The gateway keeps serving when the control plane is down.
+>
+> The dashboard comes in Phase 6. Images are built locally (`flowshield-gateway:dev`,
+> `flowshield-control-plane:dev`); they are not published to a registry.
 > See [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
 ## What it will do
@@ -47,6 +51,18 @@ docker run -d \
   flowshield-gateway:dev
 ```
 
+## Manage gateways from the control plane (Phase 5)
+
+Register applications, then validate, publish and roll back their configuration. Gateways pull
+it. See [`docs/integration/control-plane.md`](docs/integration/control-plane.md) and the API
+reference [`docs/api/control-plane.md`](docs/api/control-plane.md).
+
+```bash
+make dev                                   # includes control plane, its PostgreSQL and the migration job
+open http://127.0.0.1:8090/api/docs        # user admin, password in secrets/cp_admin_password
+GATEWAY_CONTROL_PLANE_URL=http://control-plane:8090 docker compose up -d --wait gateway
+```
+
 ## Documentation
 
 | Topic | Location |
@@ -55,6 +71,8 @@ docker run -d \
 | Architecture | [`docs/architecture/`](docs/architecture/README.md) |
 | Decisions (ADRs) | [`docs/adr/`](docs/adr/README.md) |
 | Threat model | [`docs/security/threat-model.md`](docs/security/threat-model.md) |
+| APIs (control plane, gateway admin, snapshot schema) | [`docs/api/`](docs/api/README.md) |
+| Integration guides | [`docs/integration/`](docs/integration/README.md) |
 | Performance objectives | [`docs/architecture/08-performance-objectives.md`](docs/architecture/08-performance-objectives.md) |
 | Roadmap and phases | [`docs/phases/roadmap.md`](docs/phases/roadmap.md) |
 | Development workflow | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
@@ -63,9 +81,10 @@ docker run -d \
 ## Development environment
 
 ```bash
-make dev               # gateway (:8080) → demo backend, Prometheus, Grafana (http://127.0.0.1:3001)
-make test              # unit tests, lint, config and docs checks (in containers)
+make dev               # gateway (:8080) → demo backend, control plane (:8090), Prometheus, Grafana (:3001)
+make test              # gateway (race), backend, control plane (PostgreSQL), config and docs checks (in containers)
 make test-integration  # end-to-end checks against the running stack
+make test-cp-integration  # Phase 5: control plane + gateway, failures, reload under load
 make benchmark         # baseline k6 scenarios against the backend without FlowShield
 make compare           # direct vs gateway (unrestricted / fixed concurrency / rate limit)
 make compare-adaptive  # unprotected vs rate limit vs fixed vs AIMD vs gradient (~95 min)

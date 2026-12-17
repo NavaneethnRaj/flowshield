@@ -32,9 +32,14 @@ type Route struct {
 	Controller *control.Controller // set together with Limiter
 	Bucket     *admission.TokenBucket
 	MaxBody    int64
+	noRoute    bool // the default route of a gateway with unmatched_route: reject
 
 	order int // configuration index (final tie-break)
 }
+
+// unconfiguredRoute labels requests refused before any configuration exists.
+var unconfiguredRoute = &Route{Name: "unconfigured", Prefix: "/", Workload: &Workload{Name: "unconfigured"},
+	Upstream: &Upstream{Name: "none"}}
 
 // Label is the normalised route identifier for logs and status.
 func (r *Route) Label() string {
@@ -44,9 +49,10 @@ func (r *Route) Label() string {
 	return r.Prefix
 }
 
-// specificity orders routes: longer literal path first; an exact template
-// before a prefix or catch-all of the same length; then host, header and
-// method conditions; then configuration order.
+// specificity orders routes: routes with host conditions first (virtual
+// hosts, Phase 5); then longer literal path; an exact template before a
+// prefix or catch-all of the same length; then header and method
+// conditions; then configuration order.
 func (r *Route) specificity() (lit int, exact, hosts bool, headers int, methods bool) {
 	if r.Template != "" {
 		exact = true
@@ -78,13 +84,16 @@ func newClassifier(routes []*Route, def *Route, t trust) *classifier {
 		a, b := sorted[i], sorted[j]
 		al, ae, ah, ahd, am := a.specificity()
 		bl, be, bh, bhd, bm := b.specificity()
+		// Virtual hosts first (ADR-0017): a route bound to the request's host
+		// always beats a host-less route, whatever their paths, so one
+		// application's paths can never capture another application's host.
 		switch {
+		case ah != bh:
+			return ah
 		case al != bl:
 			return al > bl
 		case ae != be:
 			return ae
-		case ah != bh:
-			return ah
 		case ahd != bhd:
 			return ahd > bhd
 		case am != bm:

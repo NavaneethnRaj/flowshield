@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"flowshield/gateway/internal/config"
+	"flowshield/gateway/internal/cpsync"
 	"flowshield/gateway/internal/gateway"
 	"flowshield/gateway/internal/logging"
 )
@@ -64,12 +65,28 @@ func run() int {
 		log.Error("failed to build gateway", "error", err)
 		return 2
 	}
+	var syncer *cpsync.Client
+	if cfg.ControlPlane.Enabled() {
+		if syncer, err = cpsync.New(cfg.ControlPlane, g, log, version); err != nil {
+			log.Error("control plane client", "error", err)
+			return 2
+		}
+		// Last-known-good first: a restart while the control plane is down
+		// resumes with the configuration this gateway last applied. A broken
+		// cache is reported and ignored (the local or no configuration stays).
+		if err := syncer.LoadCache(); err != nil {
+			log.Error("ignoring last-known-good configuration", "error", err)
+		}
+	}
 	if err := g.Start(); err != nil {
 		log.Error("failed to start", "error", err)
 		return 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	if syncer != nil {
+		go syncer.Run(ctx)
+	}
 	<-ctx.Done()
 	sctx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownDelay+cfg.Server.ShutdownTimeout)
 	defer cancel()

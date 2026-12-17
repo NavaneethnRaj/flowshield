@@ -1,0 +1,9 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ],
+  "unmatched_route": "drop"
+}

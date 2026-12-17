@@ -58,12 +58,15 @@ A **route** matches when all of its conditions hold:
 - **Templates.** A template matches segment by segment without allocating, and ignores a
   trailing slash.
 - **Most specific route wins.** Routes are ranked by:
-  1. literal path length;
-  2. then exact template over prefix or catch-all;
-  3. then host conditions;
+  1. host conditions (virtual hosts first; Phase 5, ADR-0017 §6);
+  2. then literal path length;
+  3. then exact template over prefix or catch-all;
   4. then more header conditions;
   5. then a method filter;
   6. then configuration order.
+
+  Phase 4 ranked path length before hosts. It changed so that one application's host-less paths
+  can never capture another application's hostname.
 
   Unmatched requests use the `default` route and the default workload (`limits.default_workload`).
 - **Bounded metric cardinality.** Metric labels are route, workload and budget names from

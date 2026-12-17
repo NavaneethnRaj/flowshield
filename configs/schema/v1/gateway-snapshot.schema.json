@@ -1,0 +1,1580 @@
+{
+  "$defs": {
+    "AIMD": {
+      "additionalProperties": false,
+      "properties": {
+        "decrease_factor": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decrease Factor"
+        },
+        "increase": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Increase"
+        },
+        "increase_after_windows": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Increase After Windows"
+        },
+        "utilization_threshold": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Utilization Threshold"
+        }
+      },
+      "title": "AIMD",
+      "type": "object"
+    },
+    "Budget": {
+      "additionalProperties": false,
+      "properties": {
+        "concurrency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Concurrency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_concurrency": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Concurrency"
+        },
+        "name": {
+          "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Budget",
+      "type": "object"
+    },
+    "BudgetRef": {
+      "additionalProperties": false,
+      "properties": {
+        "cost": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost"
+        },
+        "name": {
+          "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "BudgetRef",
+      "type": "object"
+    },
+    "CircuitBreaker": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Enabled"
+        },
+        "failure_ratio": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failure Ratio"
+        },
+        "failure_statuses": {
+          "anyOf": [
+            {
+              "items": {
+                "maximum": 599,
+                "minimum": 500,
+                "type": "integer"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failure Statuses"
+        },
+        "half_open_requests": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Half Open Requests"
+        },
+        "min_requests": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Requests"
+        },
+        "open_duration": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Open Duration"
+        },
+        "window": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Window"
+        }
+      },
+      "title": "CircuitBreaker",
+      "type": "object"
+    },
+    "Concurrency": {
+      "additionalProperties": false,
+      "properties": {
+        "aimd": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AIMD"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "algorithm": {
+          "anyOf": [
+            {
+              "enum": [
+                "fixed",
+                "aimd",
+                "gradient"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Algorithm"
+        },
+        "cooldown": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cooldown"
+        },
+        "gradient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gradient"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "idle_reset_after": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idle Reset After"
+        },
+        "initial_limit": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Initial Limit"
+        },
+        "latency_percentile": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latency Percentile"
+        },
+        "latency_target": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latency Target"
+        },
+        "max_duration": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Duration"
+        },
+        "max_error_ratio": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Error Ratio"
+        },
+        "max_limit": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Limit"
+        },
+        "min_duration": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Duration"
+        },
+        "min_limit": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Limit"
+        },
+        "min_samples": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Samples"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "protect",
+                "observe"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
+        },
+        "stale_after": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stale After"
+        }
+      },
+      "title": "Concurrency",
+      "type": "object"
+    },
+    "Gradient": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_down_alpha": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline Down Alpha"
+        },
+        "baseline_up_alpha": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline Up Alpha"
+        },
+        "decrease_factor": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decrease Factor"
+        },
+        "max_increase_ratio": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Increase Ratio"
+        },
+        "min_gradient": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Gradient"
+        },
+        "smoothing": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Smoothing"
+        },
+        "tolerance": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tolerance"
+        }
+      },
+      "title": "Gradient",
+      "type": "object"
+    },
+    "LongLived": {
+      "additionalProperties": false,
+      "properties": {
+        "max_duration": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Duration"
+        },
+        "max_streams": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Streams"
+        }
+      },
+      "title": "LongLived",
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "admission": {
+          "anyOf": [
+            {
+              "enum": [
+                "reject",
+                "queue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Admission"
+        },
+        "client_rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "concurrency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Concurrency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "deadline": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deadline"
+        },
+        "long_lived": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LongLived"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "enum": [
+                "critical",
+                "high",
+                "normal",
+                "low"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Priority"
+        },
+        "queue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "weight": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Weight"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Policy",
+      "type": "object"
+    },
+    "QueueSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "max_length": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Length"
+        },
+        "max_wait": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Wait"
+        },
+        "strategy": {
+          "anyOf": [
+            {
+              "enum": [
+                "fifo",
+                "lifo"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Strategy"
+        }
+      },
+      "title": "QueueSettings",
+      "type": "object"
+    },
+    "RateLimit": {
+      "additionalProperties": false,
+      "properties": {
+        "burst": {
+          "anyOf": [
+            {
+              "maximum": 10000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Burst"
+        },
+        "rps": {
+          "description": "tokens per second; 0 disables",
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Rps",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rps"
+      ],
+      "title": "RateLimit",
+      "type": "object"
+    },
+    "Route": {
+      "additionalProperties": false,
+      "properties": {
+        "concurrency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Concurrency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "header_source": {
+          "anyOf": [
+            {
+              "enum": [
+                "trusted_proxy",
+                "any"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Header Source"
+        },
+        "headers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "maxProperties": 8,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Headers"
+        },
+        "hosts": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 253,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hosts"
+        },
+        "max_concurrency": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Concurrency"
+        },
+        "max_request_body_bytes": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "description": "bytes: integer or '64KiB', '1MiB', ..."
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Request Body Bytes"
+        },
+        "methods": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "GET",
+                  "HEAD",
+                  "POST",
+                  "PUT",
+                  "PATCH",
+                  "DELETE",
+                  "OPTIONS"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Methods"
+        },
+        "name": {
+          "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "template: /api/events/{id}, /files/{*}",
+          "title": "Path"
+        },
+        "path_prefix": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path Prefix"
+        },
+        "rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "upstream": {
+          "anyOf": [
+            {
+              "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream"
+        },
+        "workload": {
+          "anyOf": [
+            {
+              "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workload"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Route",
+      "type": "object"
+    },
+    "SnapshotApplication": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "SnapshotApplication",
+      "type": "object"
+    },
+    "SnapshotConfig": {
+      "additionalProperties": false,
+      "description": "The routing configuration a gateway receives (snapshot `config`).",
+      "properties": {
+        "budgets": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Budget"
+              },
+              "maxItems": 128,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Budgets"
+        },
+        "default_workload": {
+          "anyOf": [
+            {
+              "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default Workload"
+        },
+        "policies": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Policy"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policies"
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Route"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Routes"
+        },
+        "unmatched_route": {
+          "anyOf": [
+            {
+              "enum": [
+                "default",
+                "reject"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unmatched Route"
+        },
+        "upstreams": {
+          "items": {
+            "$ref": "#/$defs/Upstream"
+          },
+          "maxItems": 100,
+          "title": "Upstreams",
+          "type": "array"
+        },
+        "workloads": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Workload"
+              },
+              "maxItems": 256,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workloads"
+        }
+      },
+      "required": [
+        "upstreams"
+      ],
+      "title": "SnapshotConfig",
+      "type": "object"
+    },
+    "Upstream": {
+      "additionalProperties": false,
+      "properties": {
+        "circuit_breaker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CircuitBreaker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "concurrency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Concurrency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "dial_timeout": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dial Timeout"
+        },
+        "idle_conn_timeout": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idle Conn Timeout"
+        },
+        "max_concurrency": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Concurrency"
+        },
+        "max_idle_conns_per_host": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Idle Conns Per Host"
+        },
+        "name": {
+          "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "preserve_host": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preserve Host"
+        },
+        "rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "request_timeout": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Timeout"
+        },
+        "response_header_timeout": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Response Header Timeout"
+        },
+        "tls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpstreamTLS"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tls_handshake_timeout": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tls Handshake Timeout"
+        },
+        "url": {
+          "maxLength": 2048,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "title": "Upstream",
+      "type": "object"
+    },
+    "UpstreamTLS": {
+      "additionalProperties": false,
+      "properties": {
+        "server_name": {
+          "anyOf": [
+            {
+              "maxLength": 253,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Server Name"
+        }
+      },
+      "title": "UpstreamTLS",
+      "type": "object"
+    },
+    "Workload": {
+      "additionalProperties": false,
+      "properties": {
+        "admission": {
+          "anyOf": [
+            {
+              "enum": [
+                "reject",
+                "queue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Admission"
+        },
+        "budgets": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/BudgetRef"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Budgets"
+        },
+        "client_rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "concurrency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Concurrency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "deadline": {
+          "anyOf": [
+            {
+              "description": "Go duration, e.g. '250ms', '30s', '1m30s'",
+              "pattern": "^(0|((\\d+(\\.\\d*)?|\\.\\d+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deadline"
+        },
+        "long_lived": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LongLived"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_concurrency": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Concurrency"
+        },
+        "name": {
+          "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "description": "[A-Za-z0-9._-]{1,64}; used as a metric label",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy"
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "enum": [
+                "critical",
+                "high",
+                "normal",
+                "low"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Priority"
+        },
+        "queue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "weight": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Weight"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Workload",
+      "type": "object"
+    }
+  },
+  "$id": "https://flowshield.dev/schema/v1/gateway-snapshot.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "FlowShield gateway configuration snapshot, schema version 1. Generated from the control plane's Pydantic models (control-plane/src/flowshield_cp/snapshot/schema.py); do not edit by hand. Cross-field rules are enforced by both validators and covered by ./fixtures.",
+  "properties": {
+    "applications": {
+      "items": {
+        "$ref": "#/$defs/SnapshotApplication"
+      },
+      "title": "Applications",
+      "type": "array"
+    },
+    "config": {
+      "$ref": "#/$defs/SnapshotConfig"
+    },
+    "generated_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Generated At"
+    },
+    "revision": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Revision",
+      "type": "string"
+    },
+    "schema_version": {
+      "pattern": "^1(\\.\\d+)?$",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "revision",
+    "applications",
+    "config"
+  ],
+  "title": "Snapshot",
+  "type": "object"
+}

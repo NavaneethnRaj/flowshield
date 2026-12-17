@@ -6,6 +6,64 @@ and the project will use [Semantic Versioning](https://semver.org/) from its fir
 
 ## [Unreleased]
 
+### Added — Phase 5: Control plane and configuration management (2026-12-17)
+
+- `control-plane/`: FastAPI service, PostgreSQL 17, SQLAlchemy 2 and Alembic (migration `0001`).
+  - Tables: roles, administrators, sessions, applications, hostnames, upstreams, policies,
+    budgets, workloads, routes, config versions, gateways, instances, sync events, audit.
+  - CHECK constraints, unique and partial indexes, and an append-only audit trigger.
+  - OpenAPI at `/api/openapi.json` (UI `/api/docs`), committed copy in
+    `docs/api/control-plane.openapi.json`.
+- Application registration with hostnames, upstreams, routes, timeouts, protection mode, and
+  concurrency, queue, rate-limit and circuit-breaker policies. Drafts are edited per entity or as
+  a whole document (optimistic concurrency).
+- Lifecycle: validate, then publish an immutable per-application version, activated atomically
+  in one transaction.
+  - History, structural diff, and rollback (a new version copied from an old one; the draft is
+    restored).
+  - Invalid configurations are rejected before activation, for the application and for every
+    gateway snapshot it is part of.
+- Shared, versioned snapshot schema v1: `configs/schema/v1/gateway-snapshot.schema.json`
+  (generated) and 47 valid/invalid fixtures, run by both the Go and the Python test suites.
+- Distribution: per-gateway credentials (hashed, rotatable, scoped). `register`,
+  `GET config` (ETag / `If-None-Match` / 304), `heartbeat`, `ack`; instance tracking (`online`,
+  `in_sync`, last acknowledgement).
+- Security:
+  - Argon2id passwords, expiring revocable sessions, account lockout;
+  - RBAC (viewer, operator, admin) with denials audited;
+  - login, API and gateway rate limits; client CIDR allowlist;
+  - secrets from files; control-plane and gateway upstream allowlists.
+- Gateway:
+  - atomic hot reload (immutable snapshot plus one pointer swap) with identity-based state
+    carry-over (limiters, controllers, breakers, buckets, client tables, pools, queues; retired
+    queues still serve their waiters);
+  - `internal/cpsync` pull client: jittered polling, exponential back-off, raw-byte SHA-256
+    check, acks, heartbeats, atomically persisted last-known-good cache and confirmation;
+  - admin `GET /config`; config-sync and reload metrics;
+  - reasons `not_configured` (fail closed on cold start) and `no_route`
+    (`unmatched_route: reject`);
+  - dial-time block of link-local resolved addresses.
+- Compose: `control-plane-db` (volume `cpdata`, network `cp-data`), one-shot
+  `control-plane-migrate` (migrations plus idempotent bootstrap), `control-plane`
+  (127.0.0.1:8090), internal `management` network, `gateway-state` volume, file secrets.
+- Make targets: `test-control-plane`, `test-cp-integration`, `cp-migrate`, `schema`,
+  `cp-openapi`, `cp-lock`.
+- Tests: `scripts/control-plane-test.sh` (90 integration and failure checks) and the k6
+  `reload.js` scenario.
+- ADR-0017 (distribution and hot reload), ADR-0018 (control-plane security), ADR-0019 (data
+  model and versioning). Docs: `04-control-plane` (as built), `docs/api/control-plane.md`,
+  `docs/integration/control-plane.md`, threat model §4b.
+
+### Changed — Phase 5
+
+- **Route precedence:** routes with host conditions rank before host-less routes (virtual hosts),
+  then by path specificity. Previously path length came first (ADR-0017 §6).
+- Upstream and route names must match `[A-Za-z0-9._-]{1,64}`. They are metric labels; found by
+  the shared fixtures.
+- Gateway configuration may omit upstreams when a control plane is configured (fail closed until
+  configured).
+- Queue configuration can be replaced at run time; queue stats show `retired`.
+
 ### Added — Phase 4: Advanced traffic management (2026-12-17)
 
 - Classification by method, host (incl. `*.` wildcards), path prefix or route template

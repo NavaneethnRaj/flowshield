@@ -52,6 +52,13 @@ type Metrics struct {
 	CircuitTransitions  *prometheus.CounterVec
 	Terminal            *prometheus.CounterVec
 	LifecycleViolations *prometheus.CounterVec
+	// Phase 5: configuration reloads and control-plane synchronisation.
+	ConfigReloads     *prometheus.CounterVec
+	ConfigSync        *prometheus.CounterVec
+	ConfigLastSync    prometheus.Gauge
+	ConfigLastApplied prometheus.Gauge
+	ConfigActive      *prometheus.GaugeVec
+	Configured        prometheus.Gauge
 }
 
 func New(version string) *Metrics {
@@ -99,6 +106,19 @@ func New(version string) *Metrics {
 		Name: "flowshield_requests_terminal_total", Help: "Requests by terminal lifecycle state (each request counted once)."}, []string{"route", "workload", "state"})
 	m.LifecycleViolations = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "flowshield_lifecycle_violations_total", Help: "Illegal request lifecycle transitions (should always be 0)."}, []string{"from", "to"})
+	m.ConfigReloads = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "flowshield_config_reloads_total", Help: "Configuration reload attempts by source and result (applied, rejected, unchanged)."}, []string{"source", "result"})
+	m.ConfigSync = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "flowshield_config_sync_total", Help: "Control-plane synchronisation attempts by result (updated, not_modified, error, invalid)."}, []string{"result"})
+	m.ConfigLastSync = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "flowshield_config_sync_last_success_timestamp_seconds", Help: "Unix time of the last successful control-plane poll (0: never)."})
+	m.ConfigLastApplied = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "flowshield_config_last_applied_timestamp_seconds", Help: "Unix time the active configuration was applied."})
+	m.ConfigActive = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "flowshield_config_active_info", Help: "Active configuration revision and its source (local, cache, control_plane); value 1."}, []string{"source", "revision"})
+	m.Configured = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "flowshield_configured", Help: "1 when the gateway has a valid routing configuration; 0 while it fails closed (cold start without configuration)."})
+	r.MustRegister(m.ConfigReloads, m.ConfigSync, m.ConfigLastSync, m.ConfigLastApplied, m.ConfigActive, m.Configured)
 	r.MustRegister(m.WorkloadRejections, m.QueueEvents, m.QueueWait, m.CircuitTransitions, m.Terminal, m.LifecycleViolations)
 	r.MustRegister(m.Incoming, m.Admitted, m.Completed, m.Rejections, m.UpstreamErrors, m.Duration,
 		m.UpstreamTime, m.Overhead, m.ConnActive, m.ConnRejected, m.ConfigInfo, m.Draining, m.LimitChanges, m.Decisions,
@@ -109,24 +129,25 @@ func New(version string) *Metrics {
 	return m
 }
 
-// RegisterLimiters exports live in-flight counts and limits of admission scopes.
-func (m *Metrics) RegisterLimiters(limiters []*admission.Limiter) {
+// RegisterLimiters exports live in-flight counts of admission scopes. The
+// function is called at scrape time, so it always reflects the active configuration.
+func (m *Metrics) RegisterLimiters(limiters func() []*admission.Limiter) {
 	m.Registry.MustRegister(&limiterCollector{limiters: limiters})
 }
 
 var inflightDesc = prometheus.NewDesc("flowshield_inflight", "Requests currently holding a concurrency permit.", []string{"scope"}, nil)
 
-type limiterCollector struct{ limiters []*admission.Limiter }
+type limiterCollector struct{ limiters func() []*admission.Limiter }
 
 func (c *limiterCollector) Describe(ch chan<- *prometheus.Desc) { ch <- inflightDesc }
 func (c *limiterCollector) Collect(ch chan<- prometheus.Metric) {
-	for _, l := range c.limiters {
+	for _, l := range c.limiters() {
 		ch <- prometheus.MustNewConstMetric(inflightDesc, prometheus.GaugeValue, float64(l.InFlight()), l.Name())
 	}
 }
 
-// RegisterControllers exports controller state at scrape time.
-func (m *Metrics) RegisterControllers(cs []*control.Controller) {
+// RegisterControllers exports the active controllers' state at scrape time.
+func (m *Metrics) RegisterControllers(cs func() []*control.Controller) {
 	m.Registry.MustRegister(&controllerCollector{cs: cs})
 }
 
@@ -148,7 +169,7 @@ var confidenceValue = map[control.Confidence]float64{control.ConfidenceNone: 0, 
 var allStates = []control.State{control.StateWarmingUp, control.StateSteady, control.StateIncreasing, control.StateDecreasing,
 	control.StateCooldown, control.StateInsufficientData, control.StateStale, control.StateFixed}
 
-type controllerCollector struct{ cs []*control.Controller }
+type controllerCollector struct{ cs func() []*control.Controller }
 
 func (c *controllerCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{limitDesc, recommendedDesc, boundsDesc, stateDesc, capacityDesc, confidenceDesc, ageDesc, windowLatDesc, oscDesc} {
@@ -158,7 +179,7 @@ func (c *controllerCollector) Describe(ch chan<- *prometheus.Desc) {
 
 func (c *controllerCollector) Collect(ch chan<- prometheus.Metric) {
 	g := prometheus.GaugeValue
-	for _, ctl := range c.cs {
+	for _, ctl := range c.cs() {
 		s := ctl.Snapshot()
 		ch <- prometheus.MustNewConstMetric(limitDesc, g, float64(s.EnforcedLimit), s.Scope, s.Algorithm, s.Mode)
 		ch <- prometheus.MustNewConstMetric(recommendedDesc, g, float64(s.Limit), s.Scope, s.Algorithm, s.Mode)

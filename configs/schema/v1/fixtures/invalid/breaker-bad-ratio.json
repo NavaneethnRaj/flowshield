@@ -1,0 +1,11 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000",
+      "circuit_breaker": {
+        "failure_ratio": 1.5
+      }
+    }
+  ]
+}

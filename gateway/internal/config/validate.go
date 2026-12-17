@@ -86,17 +86,26 @@ func (c *Config) Validate() error {
 	}
 	validateRate("limits.rate_limit", l.RateLimit, add)
 
-	if len(c.Upstreams) == 0 {
-		add("no upstream configured: set FLOWSHIELD_UPSTREAM_URL or upstreams[] in the config file")
+	if len(c.Upstreams) == 0 && !c.ControlPlane.Enabled() {
+		add("no upstream configured: set FLOWSHIELD_UPSTREAM_URL or upstreams[] in the config file (or FLOWSHIELD_CONTROL_PLANE_URL)")
 	}
+	if len(c.Upstreams) == 0 && len(c.Routes) > 0 {
+		add("routes are configured but no upstream is")
+	}
+	switch c.UnmatchedRoute {
+	case "", UnmatchedDefault, UnmatchedReject:
+	default:
+		add("unmatched_route must be %q or %q", UnmatchedDefault, UnmatchedReject)
+	}
+	c.validateControlPlane(add)
 	if len(c.Upstreams) > MaxUpstreams {
 		add("at most %d upstreams are supported", MaxUpstreams)
 	}
 	names := map[string]bool{}
 	for i, u := range c.Upstreams {
 		p := fmt.Sprintf("upstreams[%d] (%s)", i, u.Name)
-		if u.Name == "" {
-			add("%s: name is required", p)
+		if !validName(u.Name) {
+			add("%s: name is required and must match [A-Za-z0-9._-]{1,64} (it is a metric label)", p)
 		}
 		if names[u.Name] {
 			add("%s: duplicate upstream name", p)
@@ -139,8 +148,8 @@ func (c *Config) Validate() error {
 	routeNames := map[string]bool{"default": true}
 	for i, r := range c.Routes {
 		p := fmt.Sprintf("routes[%d] (%s)", i, r.Name)
-		if r.Name == "" || routeNames[r.Name] {
-			add("%s: name is required, unique, and not \"default\"", p)
+		if !validName(r.Name) || routeNames[r.Name] {
+			add("%s: name is required, unique, not \"default\", and [A-Za-z0-9._-]{1,64}", p)
 		}
 		routeNames[r.Name] = true
 		switch {

@@ -1,0 +1,13 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000",
+      "concurrency": {
+        "algorithm": "fixed",
+        "mode": "observe",
+        "max_limit": 10
+      }
+    }
+  ]
+}

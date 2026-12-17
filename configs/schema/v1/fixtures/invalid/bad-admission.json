@@ -1,0 +1,14 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ],
+  "workloads": [
+    {
+      "name": "w",
+      "admission": "maybe"
+    }
+  ]
+}

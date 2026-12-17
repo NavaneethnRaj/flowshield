@@ -1,0 +1,14 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000",
+      "concurrency": {
+        "algorithm": "aimd",
+        "initial_limit": 5,
+        "min_limit": 10,
+        "max_limit": 20
+      }
+    }
+  ]
+}

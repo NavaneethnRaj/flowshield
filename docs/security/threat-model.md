@@ -1,6 +1,6 @@
 # FlowShield Threat Model
 
-Status: **Baseline (Phase 0)** · Method: asset/boundary analysis with STRIDE categories · Last reviewed: 2026-12-16
+Status: **Baseline (Phase 0); implementation status per phase in §4, §4a, §4b** · Method: asset/boundary analysis with STRIDE categories · Last reviewed: 2026-12-17
 
 The threat model is reviewed at the end of every phase that adds an attack
 surface. Each phase report states which threats it mitigated and how this was
@@ -47,7 +47,7 @@ mitigation is implemented and tested.
 | T-08 | **Spoofed forwarded headers** (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`) to evade rate limits or forge client identity | S | TB1 | H / M | Incoming forwarding headers ignored unless the TCP peer is in `trusted_proxies` (CIDR list, empty by default); client IP for rate limiting taken from the rightmost untrusted hop; gateway rebuilds forwarding headers. | 2, 4 | Misconfigured `trusted_proxies` re-opens the risk; warn at startup when set to broad ranges. |
 | T-09 | **Queue exhaustion** — attacker fills queues so legitimate requests time out | D | TB1 | M / H | Bounded queue length and max wait; rate limiting *before* queueing; per-class queues so one endpoint cannot starve others; priority/weights (Phase 4); cancelled waiters removed immediately. | 4 | Distributed attackers within rate limits can still compete for capacity; that is inherent to the problem. |
 | T-10 | **Retry amplification** — gateway or client retries multiply load during incidents | D | TB2 | M / H | Gateway retries off by default; only safe methods, only before request bytes are sent, bounded retry budget (≤ 10 %), deadline-aware; `Retry-After` with jitter on rejections; circuit breaker prevents hammering a failed upstream. Non-idempotent requests are never replayed. | 4 | Client-side retry behaviour is outside FlowShield's control. |
-| T-11 | **Control-plane compromise** (stolen admin credentials, injection, privilege escalation) | S, T, E | TB5 | L / H | Not exposed publicly by default; strong password hashing; RBAC; audit log; parameterised queries via SQLAlchemy; input validation via Pydantic; CSRF protection for cookie sessions; rate-limited login; gateway tokens scoped to config pull only; gateway-side hard bounds limit what a malicious config can do (cannot disable `max_connections` etc. beyond ceilings); dependency scanning. | 5, 7 | A full admin compromise can redirect traffic to any destination the gateway can reach; operators may pin allowed upstream hosts in the gateway's local file (overrides control plane). |
+| T-11 | **Control-plane compromise** (stolen admin credentials, injection, privilege escalation) | S, T, E | TB5 | L / H | Not exposed publicly by default; strong password hashing; RBAC; audit log; parameterised queries via SQLAlchemy; input validation via Pydantic; bearer tokens, no cookies (no CSRF surface); rate-limited login; gateway tokens scoped to config pull only; gateway-side hard bounds limit what a malicious config can do (cannot disable `max_connections` etc. beyond ceilings); dependency scanning. | 5, 7 | A full admin compromise can redirect traffic to any destination the gateway can reach; operators may pin allowed upstream hosts in the gateway's local file (overrides control plane). |
 | T-12 | **Admin/metrics endpoint exposure** | I, D | TB4 | M / M | Admin listener on a separate port, never published by default; bound to internal network; `/status` read-only; optional auth token. | 2 | — |
 | T-13 | **Supply-chain / container risk** | T, E | build | L / H | Pinned dependencies and image digests/tags; minimal (distroless/slim) runtime images; non-root users; read-only root filesystem where possible; `govulncheck`, `pip-audit`, `npm audit`, image scanning (e.g. Trivy) in Phase 7. | 1–7 | — |
 | T-14 | **Header/response injection** via reflected values in rejection responses | T | TB1 | L / M | Rejection bodies are static templates; no request data reflected; reason codes from closed enumeration. | 2 | — |
@@ -85,6 +85,25 @@ dependency and image scanning (Phase 7).
 
 New residual risk: a client that can reach the gateway only through an unlisted load balancer shares
 that balancer's identity (per-client limits then act as a per-balancer limit).
+
+## 4b. Phase 5 implementation status (control plane and distribution)
+
+| Threat | Control | Evidence |
+|---|---|---|
+| T-05 configuration compromise | Per-gateway credential (`fsg_`, hashed, rotatable, scoped to `/api/v1/gateway/*`); TLS required outside development; SHA-256 of the exact config bytes verified; strict decoding (unknown fields, unknown major schema refused); gateway re-validates against its local ceilings; last-known-good written atomically (0600) and hash-checked on load | `TestParseSnapshotVerifiesHashAndSchema`, `TestSyncRejectsInvalidSnapshotAndKeepsServing`, `TestLastKnownGoodSurvivesRestart`, integration "gateway-side rejection" |
+| T-03 SSRF via configured upstreams | Destinations checked by the control plane (scheme, credentials, query, link-local, `CP_ALLOWED_UPSTREAM_HOSTS`) **and** each gateway (local `allowed_upstream_hosts`, mandatory outside development with a control plane; link-local literal block; **dial-time** check of resolved addresses); remote snapshots cannot set file paths (`tls.ca_file`) or disable TLS verification | `test_link_local_and_disallowed_upstreams_are_rejected`, `test_upstream_allowlist`, `TestRemoteUpstreamMustPassLocalAllowlist`, `TestDialGuardBlocksLinkLocalAddresses`, shared fixtures `link-local-upstream`, `remote-ca-file`, `insecure-tls` |
+| T-11 control-plane compromise | Argon2id; lockout (5 failures, 15 min); sessions are opaque tokens hashed at rest, expiring and revocable; RBAC (viewer, operator, admin) on every endpoint, denials audited; no cookies, so no CSRF surface; SQLAlchemy parameterised queries; Pydantic strict models; login, API and gateway rate limits; client CIDR allowlist; API published on 127.0.0.1 only; database on an internal network; no default credentials (bootstrap from file secrets) | `test_auth.py` (role matrix, lockout, expiry, revocation, bounded sessions), `test_platform.py` (network restriction, forwarded-for, rate limits), integration "authentication and authorization" |
+| Repudiation (audit) | Append-only `audit_events` (trigger refuses UPDATE/DELETE); actor, action, target, outcome, IP, request ID; secrets redacted | `test_audit_log_is_append_only`, integration "audit" (no secret appears in the log) |
+| T-12 management exposure | Control plane: loopback publish, CIDR allowlist, `/api/docs` can be disabled (`CP_DOCS_ENABLED=false`); gateway `/config` behind the admin token | integration checks "published on 127.0.0.1 only", "database unreachable from the gateway network" |
+| Availability of management (DoS on admin API) | Rate limits; bounded tables (instances 200 per gateway, sync events 50 per instance, sessions 10 per admin); snapshot cache LRU 256; statement timeouts (10 s) | `test_api_rate_limit_and_headers`, `test_session_count_is_bounded` |
+
+Residual risks:
+- A fully compromised control plane can route traffic to any destination the gateway's local
+  allowlist permits. Snapshots are not signed.
+- The database owner can `TRUNCATE` the audit table. Separating the migration and runtime roles
+  is planned for Phase 7.
+- Rate limits are per control-plane process.
+- In development, the gateway ↔ control plane link is plain HTTP on an internal network.
 
 ## 5. Security requirements derived for Phase 2 (gateway)
 

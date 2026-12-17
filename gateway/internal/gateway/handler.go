@@ -30,6 +30,7 @@ type reqState struct {
 	dispatched      time.Time
 	upstreamHeaders time.Time
 	requestID       string
+	sn              *snapshot // configuration the request was classified with
 	route           *Route
 	bodyTooLarge    atomic.Bool // written by the transport's body-writer goroutine
 	clientBodyErr   atomic.Bool // the client's request body could not be read (malformed/aborted)
@@ -215,7 +216,16 @@ func (g *Gateway) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	// proxyError) and on upstream responses (ModifyResponse); setting it here
 	// as well would duplicate it, because the proxy adds upstream headers.
 
-	st.route = g.classifier.classify(r)
+	st.sn = g.active.Load()
+	if st.sn == nil {
+		// Cold start without any configuration: fail closed (ADR-0010).
+		st.route = unconfiguredRoute
+		g.to(st, stClassified)
+		g.metrics.Incoming.WithLabelValues(st.route.Name).Inc()
+		g.reject(w, r, st, ReasonNotConfigured, 5*time.Second)
+		return
+	}
+	st.route = st.sn.classifier.classify(r)
 	g.to(st, stClassified)
 	route := st.route
 	wl := route.Workload
@@ -224,6 +234,10 @@ func (g *Gateway) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 
 	if reason := g.validate(r); reason != "" {
 		g.reject(w, r, st, reason, 0)
+		return
+	}
+	if route.noRoute {
+		g.reject(w, r, st, ReasonNoRoute, 0)
 		return
 	}
 
@@ -298,7 +312,7 @@ func (g *Gateway) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 		permit = p
 	} else {
-		p, full, queued, err := g.sched.Admit(ctx, wl.Queue, claims(route), up)
+		p, full, queued, err := g.sched.Admit(ctx, wl.Queue, claims(route), up.Name)
 		if queued {
 			g.to(st, stQueued)
 		}
@@ -341,7 +355,7 @@ func (g *Gateway) admitFailed(w *statusWriter, r *http.Request, st *reqState, er
 	switch {
 	case errors.Is(err, queue.ErrNoWait):
 		// Demand evidence for the scope that was full; never an upstream signal.
-		if c := g.byLimiter[full]; c != nil {
+		if c := st.sn.byLimiter[full]; c != nil {
 			c.OnReject()
 		}
 		g.reject(w, r, st, ReasonConcurrencyLimit, time.Second)

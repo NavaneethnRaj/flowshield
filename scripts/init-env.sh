@@ -12,11 +12,18 @@ umask 077
 # the host user (0700); the file is 0644 so that the non-root container users
 # of the gateway (65532) and Prometheus (65534) can read it through the mount.
 mkdir -p secrets && chmod 700 secrets
-if [[ ! -s secrets/gateway_admin_token ]]; then
-  rand > secrets/gateway_admin_token
-  chmod 644 secrets/gateway_admin_token
-  echo "created secrets/gateway_admin_token"
-fi
+file_secret() { # name, value-generator
+  if [[ ! -s "secrets/$1" ]]; then
+    "$2" > "secrets/$1"
+    chmod 644 "secrets/$1"
+    echo "created secrets/$1"
+  fi
+}
+gateway_cred() { echo "fsg_$(rand)"; }
+file_secret gateway_admin_token rand
+file_secret cp_db_password rand          # control-plane PostgreSQL
+file_secret cp_admin_password rand       # initial control-plane administrator
+file_secret cp_gateway_token gateway_cred  # development gateway credential
 if [[ -f .env ]]; then
   added=0
   for k in "${SECRETS[@]}"; do

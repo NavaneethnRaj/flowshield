@@ -51,7 +51,7 @@ func TestRejectionsAreNotUpstreamFailures(t *testing.T) {
 		}
 	}
 	time.Sleep(300 * time.Millisecond) // windows expire via the ticker
-	if l := g.upstreams[0].Limiter.Limit(); l != 2 {
+	if l := g.snap().upstreams[0].Limiter.Limit(); l != 2 {
 		t.Fatalf("rejections must not change the limit: %d", l)
 	}
 	close(up.release)
@@ -59,7 +59,7 @@ func TestRejectionsAreNotUpstreamFailures(t *testing.T) {
 	// Healthy completions at the limit (plus the earlier rejections) are evidence for an increase.
 	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 64}}
 	deadline := time.Now().Add(5 * time.Second)
-	for g.upstreams[0].Limiter.Limit() <= 2 && time.Now().Before(deadline) {
+	for g.snap().upstreams[0].Limiter.Limit() <= 2 && time.Now().Before(deadline) {
 		var wg2 sync.WaitGroup
 		for i := 0; i < 4; i++ {
 			wg2.Add(1)
@@ -97,7 +97,7 @@ func TestUpstreamFailuresReduceAdaptiveLimit(t *testing.T) {
 		c.Limits.Concurrency = cc
 	})
 	deadline := time.Now().Add(5 * time.Second)
-	for g.upstreams[0].Limiter.Limit() >= 20 && time.Now().Before(deadline) {
+	for g.snap().upstreams[0].Limiter.Limit() >= 20 && time.Now().Before(deadline) {
 		get(t, g.url+"/")
 	}
 	s := controllerSnapshot(t, g)
@@ -128,7 +128,7 @@ func TestObserveModeEnforcesOnlySafetyLimit(t *testing.T) {
 		fastWindows(cc)
 		c.Limits.Concurrency = cc
 	})
-	if l := g.upstreams[0].Limiter.Limit(); l != 40 {
+	if l := g.snap().upstreams[0].Limiter.Limit(); l != 40 {
 		t.Fatalf("observe mode must enforce max_limit (40), got %d", l)
 	}
 	s := controllerSnapshot(t, g)

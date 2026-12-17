@@ -1,0 +1,13 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000",
+      "circuit_breaker": {
+        "failure_statuses": [
+          404
+        ]
+      }
+    }
+  ]
+}

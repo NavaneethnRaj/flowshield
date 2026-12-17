@@ -1,0 +1,40 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ],
+  "workloads": [
+    {
+      "name": "partner"
+    }
+  ],
+  "routes": [
+    {
+      "name": "events",
+      "path": "/api/events/{id}",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "upstream": "app"
+    },
+    {
+      "name": "files",
+      "path": "/files/{*}",
+      "upstream": "app"
+    },
+    {
+      "name": "partner",
+      "path_prefix": "/api/",
+      "headers": {
+        "X-Tier": "partner"
+      },
+      "header_source": "trusted_proxy",
+      "workload": "partner",
+      "upstream": "app",
+      "max_concurrency": 10
+    }
+  ]
+}

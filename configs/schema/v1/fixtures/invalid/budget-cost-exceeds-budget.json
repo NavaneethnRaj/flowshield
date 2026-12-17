@@ -1,0 +1,25 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ],
+  "budgets": [
+    {
+      "name": "b",
+      "max_concurrency": 3
+    }
+  ],
+  "workloads": [
+    {
+      "name": "w",
+      "budgets": [
+        {
+          "name": "b",
+          "cost": 5
+        }
+      ]
+    }
+  ]
+}

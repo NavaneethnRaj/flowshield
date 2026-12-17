@@ -571,7 +571,7 @@ func TestWebSocketUpgradeWhenEnabled(t *testing.T) {
 	if n := g.streams.InFlight(); n != 1 {
 		t.Fatalf("an upgraded connection holds a stream slot while open; streams=%d", n)
 	}
-	if n := g.upstreams[0].Limiter.InFlight(); n != 0 {
+	if n := g.snap().upstreams[0].Limiter.InFlight(); n != 0 {
 		t.Fatalf("an upgraded connection must not hold a concurrency permit; inflight=%d", n)
 	}
 }
@@ -632,7 +632,7 @@ func TestFixedConcurrencyLimitRejectsWith503AndRecovers(t *testing.T) {
 	}
 	close(up.release)
 	wg.Wait()
-	waitFor(t, func() bool { return g.upstreams[0].Limiter.InFlight() == 0 })
+	waitFor(t, func() bool { return g.snap().upstreams[0].Limiter.InFlight() == 0 })
 	if resp, _ := get(t, g.url+"/"); resp.StatusCode != 200 {
 		t.Fatal("capacity must be available again after completion")
 	}
@@ -701,7 +701,7 @@ func TestConcurrencyNeverExceededUnderStress(t *testing.T) {
 	if ok.Load()+rejected.Load() != 400 || ok.Load() == 0 || rejected.Load() == 0 {
 		t.Fatalf("ok=%d rejected=%d", ok.Load(), rejected.Load())
 	}
-	waitFor(t, func() bool { return g.upstreams[0].Limiter.InFlight() == 0 })
+	waitFor(t, func() bool { return g.snap().upstreams[0].Limiter.InFlight() == 0 })
 }
 
 func TestPerRouteConcurrencyLimit(t *testing.T) {
@@ -759,9 +759,9 @@ func TestPermitReleasedOnClientCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, g.url+"/", nil)
 	go http.DefaultClient.Do(req)
-	waitFor(t, func() bool { return up.cur.Load() == 1 && g.upstreams[0].Limiter.InFlight() == 1 })
+	waitFor(t, func() bool { return up.cur.Load() == 1 && g.snap().upstreams[0].Limiter.InFlight() == 1 })
 	cancel()
-	waitFor(t, func() bool { return g.upstreams[0].Limiter.InFlight() == 0 })
+	waitFor(t, func() bool { return g.snap().upstreams[0].Limiter.InFlight() == 0 })
 	waitFor(t, func() bool { return up.cur.Load() == 0 }) // cancellation propagated upstream
 	waitFor(t, func() bool {
 		return strings.Contains(metricsText(t, g), `flowshield_requests_completed_total{code="4xx",outcome="client_cancelled",route="default"} 1`)
@@ -786,7 +786,7 @@ func TestPermitReleasedOnUpstreamConnectionFailure(t *testing.T) {
 	if resp.Header.Get(HeaderRejectReason) != "" {
 		t.Fatal("upstream failure must not be labelled as a rejection")
 	}
-	if g.upstreams[0].Limiter.InFlight() != 0 {
+	if g.snap().upstreams[0].Limiter.InFlight() != 0 {
 		t.Fatal("permit leaked")
 	}
 	if !strings.Contains(metricsText(t, g), `flowshield_upstream_errors_total{kind="connect",upstream="default"} 1`) {
@@ -806,7 +806,7 @@ func TestUpstreamTimeouts(t *testing.T) {
 	if time.Since(start) > 2*time.Second {
 		t.Fatal("timeout not applied")
 	}
-	if g.upstreams[0].Limiter.InFlight() != 0 {
+	if g.snap().upstreams[0].Limiter.InFlight() != 0 {
 		t.Fatal("permit leaked on timeout")
 	}
 
@@ -833,7 +833,7 @@ func TestPermitReleasedWhenUpstreamAbortsMidResponse(t *testing.T) {
 		io.ReadAll(resp.Body)
 		resp.Body.Close()
 	}
-	waitFor(t, func() bool { return g.upstreams[0].Limiter.InFlight() == 0 })
+	waitFor(t, func() bool { return g.snap().upstreams[0].Limiter.InFlight() == 0 })
 	waitFor(t, func() bool {
 		return strings.Contains(metricsText(t, g), `flowshield_upstream_errors_total{kind="response_aborted",upstream="default"} 1`)
 	})
@@ -892,7 +892,7 @@ func TestBodySizeLimits(t *testing.T) {
 	if resp.StatusCode != 413 {
 		t.Fatalf("chunked oversize: expected 413, got %d", resp.StatusCode)
 	}
-	if g.upstreams[0].Limiter.InFlight() != 0 {
+	if g.snap().upstreams[0].Limiter.InFlight() != 0 {
 		t.Fatal("permit leaked")
 	}
 	if strings.Contains(metricsText(t, g), "flowshield_upstream_errors_total{") {

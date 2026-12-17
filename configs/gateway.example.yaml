@@ -99,7 +99,10 @@ workloads:
     long_lived: {max_streams: 500, max_duration: 30m}   # SSE: stream slot, no permit, no queue
 
 # Routes classify requests: method, hosts, path_prefix or path template, header
-# values. Most specific wins. Unmatched → route "default" / default workload.
+# values. Most specific wins (routes with hosts first, then the longest path).
+# Unmatched → route "default" / default workload, or 404 no_route with
+# unmatched_route: reject.
+# unmatched_route: default
 routes:
   - name: order-detail
     path: /api/orders/{id}      # template: {name} = one segment, {*} = the rest
@@ -141,3 +144,15 @@ logging:
 request_id:
   header: X-Request-Id
   trust_incoming: true          # keep a well-formed incoming ID, else generate one
+
+# Phase 5: pull the routing part (upstreams, routes, workloads, policies,
+# budgets) from the control plane. Everything above that is not routing stays
+# local and bounds what the control plane may configure (ADR-0017).
+# control_plane:
+#   url: https://control-plane.internal:8090   # http only in development mode
+#   token_file: /run/secrets/cp_gateway_token   # or FLOWSHIELD_CONTROL_PLANE_TOKEN[_FILE]
+#   ca_file: ""                                  # private CA for the control plane's certificate
+#   instance_id: ""                              # default: hostname
+#   poll_interval: 10s
+#   timeout: 5s
+#   cache_file: /var/lib/flowshield/last-known-good.json

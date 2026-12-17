@@ -4,10 +4,10 @@ _Last updated: 2026-12-17_
 
 ## Current phase
 
-**Phase 4: Advanced traffic management and resilience, COMPLETE.**
+**Phase 5: Control plane and configuration management, COMPLETE.**
 
-**Next approved development step:** Phase 5 (control plane and configuration management), from the
-repo-root `phase5` prompt file, per the user's instruction to continue with the next phase file
+**Next approved development step:** Phase 6 (administration dashboard and observability), from the
+repo-root `phase6` prompt file, per the user's instruction to continue with the next phase file
 after each phase completes.
 
 ## Completed phases
@@ -19,6 +19,7 @@ after each phase completes.
 | 2 — Universal reverse proxy | 2026-12-16 | [`docs/phases/phase-2-completion.md`](docs/phases/phase-2-completion.md) |
 | 3 — Adaptive concurrency & capacity discovery | 2026-12-16 | [`docs/phases/phase-3-completion.md`](docs/phases/phase-3-completion.md) |
 | 4 — Advanced traffic management & resilience | 2026-12-17 | [`docs/phases/phase-4-completion.md`](docs/phases/phase-4-completion.md) |
+| 5 — Control plane & configuration management | 2026-12-17 | [`docs/phases/phase-5-completion.md`](docs/phases/phase-5-completion.md) |
 
 ## Implemented functionality
 
@@ -41,14 +42,30 @@ after each phase completes.
   workload groups, policies, shared budgets with weighted costs, bounded priority queues with
   aging, a starvation guard and fair share, layered and per-client rate limits, circuit breakers
   with manual control, explicit request lifecycle, long-lived connection policy.
-- Not yet: control plane, dashboard, retries (deferred), distributed coordination.
+- Phase 5:
+  - FastAPI control plane (PostgreSQL 17, SQLAlchemy 2, Alembic):
+    - application registration (hostnames, upstreams, routes, policies, workloads, budgets,
+      protection mode);
+    - draft → validate → publish (immutable per-application versions, atomic activation),
+      history, diff, rollback;
+    - gateway credentials, registration, heartbeats and acknowledgements;
+    - Argon2id authentication, sessions, RBAC, append-only audit, rate limits, network
+      restriction;
+    - OpenAPI.
+  - Shared snapshot schema v1 with cross-validated fixtures.
+  - Gateway:
+    - atomic hot reload with state carry-over;
+    - control-plane pull client with last-known-good cache;
+    - fail-closed cold start;
+    - virtual-host route precedence;
+    - dial-time link-local guard.
+- Not yet: dashboard, retries (deferred), distributed coordination.
 
 ## Pending functionality
 
 | Area | Phase |
 |---|---|
 | Safe retries (FR-DP-16; not in the Phase 4 prompt) | later phase, to be scheduled |
-| Control plane and configuration management | 5 |
 | Dashboard and observability | 6 |
 | Benchmarks, security hardening, development release | 7 |
 | Distributed coordination | 8 |
@@ -65,7 +82,8 @@ recommendation bias, state carry-over) are documented in the Phase 3 report §8.
 | Latency-signal noise destabilises adaptive limits | Oscillation, lower goodput | Windowing, min samples, simulated-time tests (3, done); benchmark reversals 7–22 per run with goodput at capacity. Settling-point variance open |
 | Mixed-cost endpoints under one scope | Limit dominated by slow endpoint | Per-class scopes and weights (2–4) |
 | Go GC tail latency at high RPS | PO-1/PO-8 misses | Allocation discipline, `GOMEMLIMIT`, measurement (2, 7) |
-| Config schema drift between Go and Python validators | Rejected configs, unsafe acceptance | Canonical JSON Schema + shared fixtures (2, 5) |
+| Config schema drift between Go and Python validators | Rejected configs, unsafe acceptance | Mitigated (5): generated JSON Schema + 47 shared fixtures run by both suites; drift already caught one gap (upstream/route name format) |
+| Compromised control plane | Traffic redirected within the gateway's local allowlist | Gateway-local allowlist mandatory outside development; snapshots unsigned (future: signing) |
 | Per-instance limits before Phase 8 | Global budgets approximate with replicas | Documented; ADR-0011 (8) |
 | Front load balancer HTTP parsing differs from Go | Request smuggling | Integration guidance; smuggling test suite (2, 7) |
 | Single-host benchmarks | Results not representative of production | Reference environment documented; spread reported (1, 7) |
@@ -84,7 +102,18 @@ recommendation bias, state carry-over) are documented in the Phase 3 report §8.
 - No best-limit sweep for PO-6; overload tested at 2×, not 3×; most Phase 3 comparisons n = 1.
 - Phase 4: PO-5 queue-wait bound missed once (p99 326.9 ms vs 260 ms); n = 1 per run; no 1 h soak (PO-3).
 - Scheduler head-of-line blocking inside a workload that mixes scopes (documented).
-- Admin token file is 0644 inside a 0700 directory (development only).
+- Admin token file is 0644 inside a 0700 directory (development only). The same applies to the
+  Phase 5 file secrets (`cp_*`).
+- Phase 5:
+  - `mypy` not run on the control plane;
+  - control-plane rate limits are per process (2 uvicorn workers);
+  - the audit table can be truncated by the database owner (separate migration and runtime roles
+    planned for Phase 7);
+  - metric series of removed routes or scopes persist until restart;
+  - snapshots are not signed;
+  - no audit retention or export;
+  - the Docker test stage skips `TestShippedConfigFilesLoad` (`configs/*.yaml` are not in the
+    gateway build context; it passes on a checkout).
 
 ## Validation status
 
@@ -105,4 +134,7 @@ recommendation bias, state carry-over) are documented in the Phase 3 report §8.
 | Phase 4 `make test` (gateway `-race` 118 tests incl. queue/chaos stress, backend 56, config, docs) | Pass |
 | Phase 4 `make test-integration` / `make test-standalone` | 77/77 / 8/8 pass |
 | Phase 4 comparison | `docs/benchmarks/results/2026-12-17T0541Z-phase4-compare/` (priority with and without starvation guard) |
+| Phase 5 `make check` (gateway `-race` 135 tests incl. reload, sync and shared fixtures; backend 56; control plane 97 on PostgreSQL 17; compose config; docs; diagrams) | Pass |
+| Phase 5 `make test-cp-integration` | 90/90 pass (incl. k6 reload under load: 4 501 requests, 0 failed, 6 reloads) |
+| Phase 5 `make test-integration` / `make test-standalone` | 78/78 / 8/8 pass |
 | Performance objectives | PO-5 partly (5 of 6 queued runs within bound); PO-1 partly verified (500 req/s); PO-2 partly (2×); PO-3 idle verified; PO-4 not met; PO-6 partly; PO-7 verified (n = 1); PO-8 partly (gradient, 2×); others not yet applicable |

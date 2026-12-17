@@ -1,0 +1,11 @@
+{
+  "upstreams": [
+    {
+      "name": "app",
+      "url": "http://app.internal:8000"
+    }
+  ],
+  "server": {
+    "listen": ":9999"
+  }
+}
